@@ -216,81 +216,167 @@ calc_button_style = f"""
         QPushButton:hover {{ background-color: {BG}; }}
     """
 
-SUB_HELP = (
-    "\nFor at skrive sænket skrift er det Shift+Bindestreg."
-    "\nFor at skrive hævet skrift er det Shift+^."
-    )
-
-HELPTEXT = {
-    "unit": (
-        "Indtast din originale værdi med dens enhed i det øverste input, brug . for decimaltal.\n"
-        "Husk at skrive dens enhed inde i de firkantede parenteser [] for eksempel 10[km/t].\n"
-        "Derefter indtast den ønskede enhed uden firkantede parenteser."
-    ),
-    "analysis": (
-        "Indtast molekylet i inputfeltet.\n"
-        "Husk at grundstoffer med navne der er længere end et bogstav kun har det første bogstav stort.\n"
-        "Eksempelvis Fe3O4, jernoxid.\n"
-        "DBE-formel kan kun anvendes til organiske molekyler."
-    ),
-    "bjerrum": (
-        "Indtast pKs-værdi for at opstille et bjerrumdiagram.\n"
-        "Brug . for at skrive decimaler og brug , for at lave endnu et diagram.\n"
-        "For eksempel 5.3, 4.1 laver to bjerrumdiagrammer."
-    ),
-    "pH": (
-        "Indtast enten pKs-værdi eller pKb-værdi samt koncentrationen.\n"
-        "Husk . for decimaltal og angiv koncentrationens enhed i firkantede parenteser [].\n"
-        "Du kan også bruge navnet for nogle syrer og baser (se Indstillinger).\n"
-        "Standardenhed for koncentration er mol/l."
-    ),
-    "balance": (
-        "Indtast din ubalancerede reaktion i inputfeltet.\n"
-        "Brug pil mellem reaktanter og produkter ->.\n"
-        "For eksempel H2O -> H2 + O2.\n"
-        "Ved redoxreaktioner bruges opløsningsboksen hvor der skrives syre eller base."
-    ),
-    "udbytteprocent": (
-        "Indtast praktisk udbytte i det første input og teoretisk udbytte i det andet.\n"
-        "Husk . for decimal og enheder inde i firkantet parentes [].\n"
-        "Eksempelvis 4[kg] 300[g]. Standardenheden er kg."
-    ),
-    "volumenprocent": (
-        "Indtast samlet volumen i det første input og specifik volumen i det andet.\n"
-        "Eksempelvis 4[l] 300[dl]. Standardenheden er l."
-    ),
-    "masseprocent": (
-        "Indtast samlet masse i det første input og specifik masse i det andet.\n"
-        "Eksempelvis 4[kg] 300[g]. Standardenheden er kg."
-    ),
-    "mængdeberegning": (
-        "Indtast din tilgængelige data i deres respektive input.\n"
-        "Den beregner alt den mulige data fra det givne input, så du behøver ikke fylde alle inputs.\n"
-        "Standard: masse g, volumen l, stofmængde mol, koncentration mol/l, molarmasse g/mol, densitet kg/l."
-    ),
-    "puffer": (
-        "Input stofmængden eller koncentrationen af syren og af basen samt syrens pKs.\n"
-        "Standardenheden for stofmængde er mol, for koncentration mol/l."
-    ),
-    "h3o": "Input enten pH eller pOH.\nHusk . for decimaler.",
-    "dna_mut": (
-        "Indtast den raske DNA-streng øverst og derefter den muterede.\n"
-        "Mellemrum og store/små bogstaver er ligegyldige.\nFor eksempel AAT gcc TTG."
-    ),
-    "rna_mut": (
-        "Indtast den raske RNA-streng øverst og derefter den muterede.\n"
-        "Mellemrum og store/små bogstaver er ligegyldige.\nFor eksempel AAU gcc UUG."
-    ),
-    "dna_peptid": (
-        "Indtast DNA-streng.\n"
-        "Mellemrum og store/små bogstaver er ligegyldige.\n"
-        "For eksempel AAT gcc TTG eller AATGCCTTT."
-    ),
-    "rna_peptid": (
-            "Indtast RNA-streng.\n"
-            "Mellemrum og store/små bogstaver er ligegyldige.\n"
-            "For eksempel AAU gcc UUG eller AAUGCCUUU."
-        ),
+PANEL_HELP = {
+    "unit": {
+        "what": "Omregner en værdi fra én enhed til en anden.",
+        "steps": [
+            "Skriv værdien med enheden i [ ], f.eks. 250[ml].",
+            "Skriv den ønskede enhed uden [ ], f.eks. l – eller tryk <b>SI</b> for at få SI-enheder.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "tip": True,
+        "example": ("250 ml omregnet til liter", ["250[ml]", "l"]),
+    },
+    "pH": {
+        "what": "Beregner pH og pOH i en opløsning af en syre eller en base.",
+        "steps": [
+            "Skriv syrens pK<sub>s</sub> eller navn – eller basens pK<sub>b</sub> eller navn.",
+            "Skriv koncentrationen med enhed i [ ], f.eks. 0.1[mol/l].",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [
+            r"[\mathrm{H_3O^+}]=\dfrac{-K_s+\sqrt{K_s^2+4K_s\cdot c}}{2}",
+            r"\mathrm{pH}=-\log\,[\mathrm{H_3O^+}]",
+        ],
+        "note": "For en base bruges pK<sub>b</sub>, og formlen giver [OH<sup>−</sup>] og pOH. Navnene på syrer og baser kan ses under Indstillinger.",
+        "units": [("Koncentration", "mol/l")],
+        "tip": True,
+        "example": ("Eddikesyre med pK<sub>s</sub> = 4.76 og c = 0.1 mol/l", ["4.76", "", "0.1[mol/l]"]),
+    },
+    "balance": {
+        "what": "Afstemmer en kemisk reaktion, så der er lige mange atomer af hvert grundstof på begge sider.",
+        "steps": [
+            "Skriv reaktionen med -> mellem reaktanter og produkter, f.eks. H2 + O2 -> H2O.",
+            "Er det en redoxreaktion, så skriv <b>syre</b> eller <b>base</b> i det nederste felt.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "tip": True,
+        "example": ("Brint og ilt bliver til vand", ["H2 + O2 -> H2O", ""]),
+    },
+    "analysis": {
+        "what": "Finder molarmasse, empirisk formel, DBE, antal atomer og masseprocent for et molekyle.",
+        "steps": [
+            "Skriv molekylformlen, f.eks. C6H12O6. Grundstoffer med to bogstaver skrives med stort og småt, f.eks. Fe og Cl.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [r"\mathrm{DBE}=\dfrac{2C+2+N-H-X}{2}"],
+        "note": "X er antallet af halogenatomer (F, Cl, Br, I). DBE giver kun mening for organiske molekyler.",
+        "units": [("Molarmasse", "g/mol")],
+        "tip": True,
+        "example": ("Glucose", ["C6H12O6"]),
+    },
+    "bjerrum": {
+        "what": "Tegner et bjerrumdiagram, der viser hvor stor en del af syren der er på syreform ved hver pH.",
+        "steps": [
+            "Skriv en eller flere pK<sub>s</sub>-værdier adskilt af komma, f.eks. 4.76, 9.25.",
+            "Tryk <b>Beregn</b>. Gem diagrammet med gem-knappen i toppen.",
+        ],
+        "formulas": [r"\mathrm{syrebrøk}=\dfrac{1}{1+10^{\,\mathrm{pH}-\mathrm{p}K_s}}"],
+        "note": "Ved pH = pK<sub>s</sub> er halvdelen af syren på syreform.",
+        "example": ("Eddikesyre (4.76) og ammonium (9.25)", ["4.76, 9.25"]),
+    },
+    "udbytteprocent": {
+        "what": "Beregner hvor mange procent af det teoretiske udbytte du fik.",
+        "steps": [
+            "Skriv det udbytte du fik i feltet <b>Praktisk</b>, f.eks. 4[g].",
+            "Skriv det udbytte du burde få i feltet <b>Teoretisk</b>, f.eks. 5[g].",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [r"\mathrm{udbytte}=\dfrac{\mathrm{praktisk}}{\mathrm{teoretisk}}\cdot 100\,\%"],
+        "units": [("Masse", "kg")],
+        "tip": True,
+        "example": ("4 g ud af 5 g mulige", ["4[g]", "5[g]"]),
+    },
+    "volumenprocent": {
+        "what": "Beregner hvor mange procent af den samlede volumen et stof udgør.",
+        "steps": [
+            "Skriv stoffets volumen i feltet <b>Specifik</b>, f.eks. 40[ml].",
+            "Skriv den samlede volumen i feltet <b>Samlet</b>, f.eks. 500[ml].",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [r"\mathrm{vol\%}=\dfrac{V_{\mathrm{stof}}}{V_{\mathrm{samlet}}}\cdot 100\,\%"],
+        "units": [("Volumen", "l")],
+        "tip": True,
+        "example": ("40 ml ethanol i 500 ml opløsning", ["40[ml]", "500[ml]"]),
+    },
+    "masseprocent": {
+        "what": "Beregner hvor mange procent af den samlede masse et stof udgør.",
+        "steps": [
+            "Skriv stoffets masse i feltet <b>Specifik</b>, f.eks. 2[g].",
+            "Skriv den samlede masse i feltet <b>Samlet</b>, f.eks. 50[g].",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [r"\mathrm{masse\%}=\dfrac{m_{\mathrm{stof}}}{m_{\mathrm{samlet}}}\cdot 100\,\%"],
+        "units": [("Masse", "kg")],
+        "tip": True,
+        "example": ("2 g salt i 50 g opløsning", ["2[g]", "50[g]"]),
+    },
+    "mængdeberegning": {
+        "what": "Beregner de størrelser du mangler ud fra dem du kender.",
+        "steps": [
+            "Udfyld de størrelser du kender – resten må gerne være tomme.",
+            "Husk enheden i [ ], f.eks. 5[g].",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [r"n=\dfrac{m}{M}\qquad c=\dfrac{n}{V}\qquad\rho=\dfrac{m}{V}"],
+        "units": [("Masse", "g"), ("Volumen", "l"), ("Stofmængde", "mol"), ("Koncentration", "mol/l"), ("Molarmasse", "g/mol"), ("Densitet", "kg/l")],
+        "tip": True,
+        "example": ("5.844 g NaCl opløst til 0.1 l", ["5.844[g]", "0.1[l]", "", "", "58.44[g/mol]", ""]),
+    },
+    "dna_peptid": {
+        "what": "Oversætter en DNA-streng til en peptidkæde.",
+        "steps": [
+            "Skriv den kodende DNA-streng, f.eks. ATG GCC TTT TAA.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "note": "Mellemrum og store/små bogstaver er ligegyldige. Tre baser (et kodon) bliver til én aminosyre.",
+        "example": ("Start, alanin, phenylalanin og stop", ["ATG GCC TTT TAA"]),
+    },
+    "rna_peptid": {
+        "what": "Oversætter en RNA-streng til en peptidkæde.",
+        "steps": [
+            "Skriv RNA-strengen, f.eks. AUG GCC UUU UAA.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "note": "Mellemrum og store/små bogstaver er ligegyldige. Tre baser (et kodon) bliver til én aminosyre.",
+        "example": ("Start, alanin, phenylalanin og stop", ["AUG GCC UUU UAA"]),
+    },
+    "puffer": {
+        "what": "Beregner pH i en pufferopløsning af en svag syre og dens korresponderende base.",
+        "steps": [
+            "Skriv koncentrationen eller stofmængden af syren og af basen.",
+            "Skriv syrens pK<sub>s</sub>.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [r"\mathrm{pH}=\mathrm{p}K_s+\log\left(\dfrac{c_{\mathrm{base}}}{c_{\mathrm{syre}}}\right)"],
+        "units": [("Koncentration", "mol/l"), ("Stofmængde", "mol")],
+        "tip": True,
+        "example": ("Eddikesyre og acetat i forholdet 1:2", ["0.1[mol/l]", "0.2[mol/l]", "4.76"]),
+    },
+    "h3o": {
+        "what": "Beregner oxonium- og hydroxidkoncentrationen ud fra pH.",
+        "steps": [
+            "Skriv pH, f.eks. 3.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "formulas": [
+            r"[\mathrm{H_3O^+}]=10^{-\mathrm{pH}}",
+            r"\mathrm{pOH}=14-\mathrm{pH}",
+            r"[\mathrm{OH^-}]=10^{-\mathrm{pOH}}",
+        ],
+        "units": [("Koncentration", "mol/l")],
+        "example": ("En opløsning med pH 3", ["3"]),
+    },
+    "mutation": {
+        "what": "Sammenligner en rask og en muteret DNA- eller RNA-streng og finder mutationstypen.",
+        "steps": [
+            "Skriv den raske streng i feltet <b>Rask kæde</b>.",
+            "Skriv den muterede streng i feltet <b>Muteret kæde</b>.",
+            "Tryk <b>Beregn</b>.",
+        ],
+        "note": "Mellemrum og store/små bogstaver er ligegyldige.",
+        "example": ("Kodonet GCC er blevet til GAC", ["ATG GCC TTG", "ATG GAC TTG"]),
+    },
 }
 
 def load_dict_from_settings(key, target):
@@ -1416,10 +1502,40 @@ class LicenseWindow(QDialog):
 træ = biotek.graph()
 
 
+def help_formula(latex, width):
+    ratio = QApplication.primaryScreen().devicePixelRatio()
+    buffer = io.BytesIO()
+    figure = Figure()
+    figure.text(0, 0, f"${latex}$", fontsize=11, color=BUTTON, math_fontfamily="dejavusans")
+    figure.savefig(buffer, dpi=110 * ratio, format="png", transparent=True, bbox_inches="tight", pad_inches=0.03)
+    pixmap = QPixmap()
+    pixmap.loadFromData(buffer.getvalue())
+    if pixmap.width() > width * ratio:
+        pixmap = pixmap.scaledToWidth(int(width * ratio), Qt.SmoothTransformation)
+    pixmap.setDevicePixelRatio(ratio)
+    label = QLabel()
+    label.setPixmap(pixmap)
+    label.setStyleSheet("padding: 3px 0;")
+    return label
+
+
+def help_latex(text):
+    return text.replace("->", r"\to ").replace("[", r"\left\lbrack ").replace("]", r"\right\rbrack ")
+
+
+def help_button_style(color):
+    return f"""
+        QPushButton {{ background: transparent; border: none; color: {color}; font-weight: bold; font-size: 14px; }}
+        QPushButton:hover {{ color: {HOVER}; }}
+    """
+
+
 class DraggablePanel(QWidget):
-    def __init__(self, title, body_widget, parent=None, help_text=None):
+    def __init__(self, title, body_widget, parent=None, help=None):
         super().__init__(parent)
-        self.help_text = help_text or "Ingen hjælpetekst endnu :("
+        self.help = help
+        self.help_box = None
+        self.help_open = False
         self.setAttribute(Qt.WA_StyledBackground)
         self.setStyleSheet(f"""
             DraggablePanel {{
@@ -1464,14 +1580,13 @@ class DraggablePanel(QWidget):
             export_btn.clicked.connect(body_widget.export)
             header_layout.addWidget(export_btn)
 
-        help_btn = QPushButton("?")
-        help_btn.setFixedSize(20, 20)
-        help_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; border: none; color: {BUTTON}; font-weight: bold; font-size: 14px; }}
-            QPushButton:hover {{ color: {HOVER}; }}
-        """)
-        help_btn.clicked.connect(self.show_help)
-        header_layout.addWidget(help_btn)
+        if help:
+            self.help_btn = QPushButton("?")
+            self.help_btn.setFixedSize(20, 20)
+            self.help_btn.setToolTip("Hjælp")
+            self.help_btn.setStyleSheet(help_button_style(BUTTON))
+            self.help_btn.clicked.connect(self.show_help)
+            header_layout.addWidget(self.help_btn)
 
         close_btn = QPushButton("x")
         close_btn.setFixedSize(20, 20)
@@ -1488,8 +1603,14 @@ class DraggablePanel(QWidget):
         self.body.setStyleSheet("background-color: transparent")
         self.body.setMinimumHeight(self.body.sizeHint().height())
 
+        content = QWidget()
+        self.content_layout = QVBoxLayout(content)
+        self.content_layout.setContentsMargins(0, 0, 0, 0)
+        self.content_layout.setSpacing(0)
+        self.content_layout.addWidget(self.body)
+
         scroll = QScrollArea()
-        scroll.setWidget(self.body)
+        scroll.setWidget(content)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.NoFrame)
@@ -1505,23 +1626,77 @@ class DraggablePanel(QWidget):
         point_cursor(self)
 
     def show_help(self):
-        msg = QMessageBox(self)
-        msg.setWindowTitle("Hjælp")
-        msg.setText(self.help_text)
-        msg.setIcon(QMessageBox.NoIcon)
-        msg.setStyleSheet(f"""
-                QMessageBox {{ background-color: {BG}; }}
-                QLabel {{ color: {BUTTON}; }}
-                QPushButton {{
-                   background-color: {BUTTON};
-                   color: {TEXT};
-                   padding: 6px 14px;
-                   border: none;
-                   border-radius: 8px;
-                }}
-                QPushButton:hover {{ background-color: {HOVER}}}
-            """)
-        msg.exec()
+        if self.help_box is None:
+            self.help_box = self.build_help()
+            self.help_box.setMaximumHeight(0)
+            self.content_layout.insertWidget(0, self.help_box)
+            self.help_anim = QPropertyAnimation(self.help_box, b"maximumHeight", self)
+            self.help_anim.setDuration(220)
+            self.help_anim.setEasingCurve(QEasingCurve.OutCubic)
+            self.help_anim.valueChanged.connect(lambda _: self.fit_to_parent())
+        self.help_open = not self.help_open
+        self.help_anim.stop()
+        self.help_anim.setStartValue(self.help_box.maximumHeight())
+        self.help_anim.setEndValue(self.help_box.layout().totalHeightForWidth(self.width()) if self.help_open else 0)
+        self.help_anim.start()
+        self.help_btn.setStyleSheet(help_button_style(HOVER if self.help_open else BUTTON))
+
+    def build_help(self):
+        box = QFrame()
+        box.setStyleSheet(f"QFrame {{ background-color: {BG}; border: none; }} QLabel {{ color: {BUTTON}; font-family: 'Segoe UI'; font-size: 12px; }}")
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(12, 10, 12, 12)
+        layout.setSpacing(4)
+
+        def text(html, style=""):
+            label = QLabel(html)
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.RichText)
+            label.setStyleSheet(style)
+            layout.addWidget(label)
+
+        def heading(title):
+            layout.addSpacing(6)
+            text(title.upper(), f"color: {HOVER}; font-size: 10px; font-weight: bold; letter-spacing: 1px;")
+
+        text(self.help["what"], "font-size: 13px;")
+        heading("Sådan gør du")
+        for i, step in enumerate(self.help["steps"], 1):
+            text(f"<b>{i}.</b>&nbsp; {step}")
+        if "formulas" in self.help:
+            heading("Formel")
+            for latex in self.help["formulas"]:
+                layout.addWidget(help_formula(latex, self.width() - 24))
+        if "note" in self.help:
+            text(self.help["note"], f"color: {HOVER};")
+        if "units" in self.help:
+            heading("Standardenheder")
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(16)
+            grid.setVerticalSpacing(2)
+            for row, (name, unit) in enumerate(self.help["units"]):
+                grid.addWidget(QLabel(name), row, 0)
+                grid.addWidget(QLabel(f"<b>{unit}</b>"), row, 1)
+            grid.setColumnStretch(2, 1)
+            layout.addLayout(grid)
+        if self.help.get("tip"):
+            heading("Tip")
+            text("Sænket skrift: <b>Shift + bindestreg</b><br>Hævet skrift: <b>Shift + ^</b>")
+        heading("Eksempel")
+        text(self.help["example"][0])
+        button = QPushButton("Prøv eksempel")
+        button.setStyleSheet(calc_button_style)
+        button.setCursor(Qt.PointingHandCursor)
+        button.clicked.connect(self.try_example)
+        layout.addSpacing(4)
+        layout.addWidget(button)
+        return box
+
+    def try_example(self):
+        fields = [w for w in self.body.findChildren(QWidget) if isinstance(w, MathInput) or (isinstance(w, PlainField) and not w.isReadOnly())]
+        for field, value in zip(fields, self.help["example"][1]):
+            field.setText(help_latex(value) if isinstance(field, MathInput) else value)
+        next(b for b in self.body.findChildren(QPushButton) if b.text() == "Beregn").click()
 
     def eventFilter(self, obj, event):
         if obj is self.header:
@@ -1545,7 +1720,7 @@ class DraggablePanel(QWidget):
         return super().eventFilter(obj, event)
 
     def fit_to_parent(self):
-        height = self.header.height() + self.body.minimumHeight()
+        height = self.header.height() + (self.help_box.maximumHeight() if self.help_box else 0) + self.body.minimumHeight()
         self.resize(self.width(), min(height, self.parent().height()))
         self.move(self._clamp_to_parent(self.pos()))
 
@@ -1571,6 +1746,13 @@ def clear_if_empty(body):
     for output in body.findChildren(MathOutput) + body.findChildren(TextOutput) + [f for f in plain if f.isReadOnly()]:
         output.setText("")
     return True
+
+def labeled(label, result):
+    result = str(result)
+    return result if not result or result.startswith("Error") else f"{label} = {result}"
+
+def with_equals(result):
+    return result if result.startswith("Error") else "\n".join(line.replace(":", " =", 1) for line in result.splitlines())
 
 def unit_panel():
     body = QWidget()
@@ -1604,7 +1786,7 @@ def unit_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"EnhedKonvertering({value_input.text()},{unit_input.text()})")
-        output.setText(result.get(0, ""))
+        output.setText(labeled(value_input.text().replace("[", " ").replace("]", ""), result.get(0, "")))
 
     calc_btn.clicked.connect(calc)
     value_input.returnPressed.connect(calc)
@@ -1743,8 +1925,8 @@ def analyse_panel():
             masseprocent.setText(result)
             return
         for box, line in zip(outputs, lines):
-            box.setText(line.strip())
-        masseprocent.setText("Masseprocent:\n" + "\n".join(lines[6:]))
+            box.setText(with_equals(line.strip()))
+        masseprocent.setText("Masseprocent:\n" + with_equals("\n".join(lines[6:])))
 
     calc_btn.clicked.connect(calc)
     input.returnPressed.connect(calc)
@@ -1822,7 +2004,7 @@ def udbytte_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"UdbytteProcent({praktisk_input.text()},{teori_input.text()})").get(0, "")
-        output.setText(result)
+        output.setText(labeled("Udbytte", result))
 
     calc_btn.clicked.connect(calc)
     praktisk_input.returnPressed.connect(calc)
@@ -1854,7 +2036,7 @@ def volumen_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"VolumenProcent({specifik_input.text()},{samlet_input.text()})").get(0, "")
-        output.setText(result)
+        output.setText(labeled("Volumenprocent", result))
 
     calc_btn.clicked.connect(calc)
     specifik_input.returnPressed.connect(calc)
@@ -1886,7 +2068,7 @@ def masse_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"MasseProcent({specifik_input.text()},{samlet_input.text()})").get(0, "")
-        output.setText(result)
+        output.setText(labeled("Masseprocent", result))
 
     calc_btn.clicked.connect(calc)
     specifik_input.returnPressed.connect(calc)
@@ -1942,7 +2124,7 @@ def mængde_panel():
         args = ",".join(f"{key}={field.text()}" for key, field in fields if field.text())
         result = interpreter.EV().ev(f"MængdeBeregning({args})").get(0, "")
 
-        output.setText(result)
+        output.setText(with_equals(result))
 
     calc_btn.clicked.connect(calc)
     masse_input.returnPressed.connect(calc)
@@ -1975,7 +2157,7 @@ def dna_peptid_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"DNATilPeptid({DNA_input.text()})").get(0, "")
-        output.setText(result)
+        output.setText(labeled("Peptidkæde", result))
 
     calc_btn.clicked.connect(calc)
     DNA_input.returnPressed.connect(calc)
@@ -2003,7 +2185,7 @@ def rna_peptid_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"RNATilPeptid({RNA_input.text()})").get(0, "")
-        output.setText(result)
+        output.setText(labeled("Peptidkæde", result))
 
     calc_btn.clicked.connect(calc)
     RNA_input.returnPressed.connect(calc)
@@ -2037,7 +2219,7 @@ def puffer_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"Puffer({syre_konc_input.text()},{base_konc_input.text()},{pks_input.text()})").get(0, "")
-        output.setText(result)
+        output.setText(labeled("pH", result))
 
     calc_btn.clicked.connect(calc)
     syre_konc_input.returnPressed.connect(calc)
@@ -2074,7 +2256,7 @@ def ph_konc_panel():
             h3o_output.setText(result)
             oh_output.setText("")
             return
-        h3o, oh = result.splitlines()
+        h3o, oh = with_equals(result).splitlines()
         h3o_output.setText(h3o)
         oh_output.setText(oh)
 
@@ -2109,7 +2291,7 @@ def mut_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"MutationsAnalyse({rask_input.text()}, {mut_input.text()})").get(0, "")
-        output.setText(result)
+        output.setText(labeled("Mutationstype", result))
 
     calc_btn.clicked.connect(calc)
     rask_input.returnPressed.connect(calc)
@@ -2392,8 +2574,7 @@ class PanelPage(QWidget):
         panel = self.panels.get(key)
         if panel is None:
             spec = PANELS[key]
-            help_text = HELPTEXT[key] + SUB_HELP if key in HELPTEXT else None
-            panel = DraggablePanel(spec.title, spec.build(), self.canvas, help_text)
+            panel = DraggablePanel(spec.title, spec.build(), self.canvas, PANEL_HELP[key])
             panel.resize(spec.size[0], panel.height())
             offset = 20 * len(self.panels)
             panel.move(20 + offset, 20 + offset)

@@ -343,14 +343,13 @@ def test_escape_closes_the_changelog(window):
     assert not visible
 
 
-@pytest.mark.xfail(reason="B-26: the help text says 'samlet' goes in the first box, but the panel's first box is 'Specifik'", strict=True)
 @pytest.mark.parametrize("key, build", [("volumenprocent", gui.volumen_panel), ("masseprocent", gui.masse_panel)])
 def test_percent_help_lists_inputs_in_panel_order(key, build):
     body = build()
     first, second = [f._placeholder.lower() for f in body.findChildren(gui.MathInput)][:2]
     body.deleteLater()
-    help_text = gui.HELPTEXT[key].lower()
-    assert help_text.find(first.split("[")[0]) < help_text.find(second.split("[")[0])
+    help_text = " ".join(gui.PANEL_HELP[key]["steps"]).lower()
+    assert -1 < help_text.find(first.split("[")[0]) < help_text.find(second.split("[")[0])
 
 
 def test_double_click_on_tab_close_does_not_add_a_tab(window):
