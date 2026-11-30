@@ -75,6 +75,7 @@
     #spellmenu div:hover:not(.off):not(.sep) {background: #737373;}
     #spellmenu .fix {font-weight: bold;}
     #spellmenu .off {color: #858585; cursor: default;}
+    #spellmenu .note {color: #b4b4b4; cursor: default; max-width: 260px;}
     #spellmenu .sep {padding: 0; margin: 4px 0; border-top: 1px solid #555; border-radius: 0;}
 
     #tooltip math-field { font-size: 14px; padding: 0; }
@@ -216,7 +217,8 @@
     const reportMode = mf => !["section", "picture"].includes(modeOf(mf)) && bridge?.reportMode(modeOf(mf));
     const styled = (mf, raw) => modeOf(mf) === "math" ? highlight(strip(raw)) : raw;
     const clean = (mf, latex) => isText(mf) ? latex : strip(latex);
-    const rawOf = mf => modeOf(mf) === "picture" ? mf.picture : clean(mf, mf.value);
+    const latexOf = mf => { if (isText(mf)) for (let i = 1; i <= mf.lastOffset; i++) { const a = mf._mathfield.model.at(i); if (a.mode === "text" && /^[æÆØåÅß]$/.test(a.value)) a.verbatimLatex = a.value; } return clean(mf, mf.value); };
+    const rawOf = mf => modeOf(mf) === "picture" ? mf.picture : latexOf(mf);
 
 
     function applyMode(mf,mode) {
@@ -572,7 +574,7 @@
             if (depth + rel) last.dataset.depth = Math.min(depth + rel, 3); else delete last.dataset.depth;
         }
         const end = last.lastOffset;
-        if (after) setLine(last, clean(last, last.value) + after, end);
+        if (after) setLine(last, latexOf(last) + after, end);
         last.focus();
         last.position = end;
         record();
@@ -835,7 +837,7 @@
             clearOutput(prev);
             clearOutput(mf);
             const join = prev.lastOffset;
-            setLine(prev, clean(prev, prev.value) + clean(mf, mf.value));
+            setLine(prev, latexOf(prev) + latexOf(mf));
             mf.remove();
             prev.focus();
             prev.position = join;
@@ -847,7 +849,7 @@
             clearOutput(mf);
             clearOutput(next);
             const join = mf.lastOffset;
-            setLine(mf, clean(mf, mf.value) + clean(next, next.value), join);
+            setLine(mf, latexOf(mf) + latexOf(next), join);
             next.remove();
             record();
             return;
@@ -1352,7 +1354,7 @@
 
     function getSheet(){
         return [...editor.children].map(el => {
-            if (!isOut(el) && modeOf(el) === "section") return ["code", clean(el, el.value), "section", sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")];
+            if (!isOut(el) && modeOf(el) === "section") return ["code", latexOf(el), "section", sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")];
             if (!isOut(el)) return modeOf(el) === "math" ? ["code", strip(el.value)] : ["code", rawOf(el), modeOf(el), ...(el.style.fontSize ? [el.style.fontSize] : [])];
             const width = el.style.width ? [el.style.width] : [];
             if (el.classList.contains("plot")) return ["plot", JSON.stringify(el.data), ...(width.length ? ["", ...width] : [])];
@@ -1403,6 +1405,7 @@
 
     const SPELL_LETTERS = "abcdefghijklmnopqrstuvwxyzæøåé";
     const SPELL_WAVE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='4'%3E%3Cpath d='M0 3 L1.5 1 L3 3 L4.5 1 L6 3' fill='none' stroke='%23ff5d8f' stroke-width='1.2'/%3E%3C/svg%3E")`;
+    const GRAMMAR_WAVE = SPELL_WAVE.replace("%23ff5d8f", "%235aa9ff");
     const CHEM_STRONG = `form acet acetyl acetylen acetylene phenylen phenylene formyl acryl vinyl allyl phenyl fenyl benzyl benz benzen benzene toluen toluene xylen xylene naphthalen naphthalene anthracen anthracene phenol fenol pyridin pyridine furan pyrrol indol styren styrene
         hydroxy hydroxo hydroxid hydroxide hydroxido amino amin amine amid amide imin imine imid imide nitril nitrile nitro nitroso nitr nitrat nitrate nitrit nitrite nitrito nitrosyl nitrogen
         chlor chloro chlorid chloride chlorido chlorat chlorate chlorit chlorite brom bromo bromid bromide bromido bromat bromate iod iodo jod iodid iodide jodid iodido iodat iodate jodat fluor fluoro fluorid fluoride fluorido
@@ -1426,7 +1429,7 @@
     const CHEM = new Map();
     for (const [list, kind] of [[CHEM_SUFFIX, 0], [CHEM_STRONG.filter(m => ![...CHEM_BOUND, ...CHEM_METAL_STEM, ...CHEM_PREFIX, ...CHEM_NOT_END].includes(m)), 1], [CHEM_PREFIX, 2], [CHEM_ROOT, 3], [CHEM_MULT, 4], [CHEM_ELIDED, 5], [CHEM_BOUND, 6], [CHEM_METAL_STEM, 7], [CHEM_NOT_END, 9]])
         for (const m of list) CHEM.set(m, [...(CHEM.get(m) ?? []), kind]);
-    const spell = { ready: false, da: null, en: null, ignored: new Set(), known: new Map(), parts: new Map(), pending: new Set() };
+    const spell = { ready: false, da: null, en: null, ignored: new Set(), known: new Map(), parts: new Map(), pending: new Set(), grammar: null, skipped: new Set() };
     const spellMenu = document.getElementById("spellmenu");
 
     const spellRead = path => new Promise((ok, fail) => {
@@ -1684,12 +1687,17 @@
         return (direct.length ? direct : ranked.slice(0, 3)).slice(0, limit).map(([c]) => spellCase(word, c));
     }
 
-    function spellWords(mf) {
-        const model = mf._mathfield.model, chars = [], words = [];
+    function spellChars(mf) {
+        const model = mf._mathfield.model, chars = [];
         for (let i = 1; i <= mf.lastOffset; i++) {
             const atom = model.at(i);
-            chars.push(atom?.type === "text" && atom.parent === model.root ? atom.value : null);
+            chars.push(atom?.mode === "text" && atom.parent === model.root ? atom.value : null);
         }
+        return chars;
+    }
+
+    function spellWords(mf) {
+        const chars = spellChars(mf), words = [];
         const letter = c => typeof c === "string" && /^[\p{L}']$/u.test(c);
         const hard = c => c === null || (typeof c === "string" && /\d/.test(c));
         const blocks = (c, beyond) => hard(c) || (c === "-" && hard(beyond));
@@ -1715,18 +1723,20 @@
         let layer = mf.shadowRoot.querySelector(".spell");
         if (!layer) {
             const style = document.createElement("style");
-            style.textContent = `.spell { position: absolute; inset: 0; pointer-events: none; } .spell > div { position: absolute; height: 4px; background: ${SPELL_WAVE} repeat-x; } @media print { .spell { display: none; } }`;
+            style.textContent = `.spell { position: absolute; inset: 0; pointer-events: none; } .spell > div { position: absolute; height: 4px; background: ${SPELL_WAVE} repeat-x; } .spell > .grammar { background: ${GRAMMAR_WAVE} repeat-x; } @media print { .spell { display: none; } }`;
             layer = document.createElement("div");
             layer.className = "spell";
             mf.shadowRoot.append(style, layer);
         }
         const host = mf.getBoundingClientRect();
-        layer.replaceChildren(...spellMisspelled(mf).map(w => {
-            const line = document.createElement("div");
+        const line = (w, kind) => {
+            const el = document.createElement("div");
+            el.className = kind;
             const a = mf.getElementInfo(w.start + 1)?.bounds, b = mf.getElementInfo(w.end)?.bounds;
-            if (a && b) Object.assign(line.style, { left: a.left - host.left + "px", width: b.right - a.left + "px", top: Math.max(a.bottom, b.bottom) - host.top - 2 + "px" });
-            return line;
-        }));
+            if (a && b) Object.assign(el.style, { left: a.left - host.left + "px", width: b.right - a.left + "px", top: Math.max(a.bottom, b.bottom) - host.top - 2 + "px" });
+            return el;
+        };
+        layer.replaceChildren(...grammarIssues(mf).map(g => line(g, "grammar")), ...spellMisspelled(mf).map(w => line(w, "")));
     }
 
     function spellSchedule(mf) {
@@ -1739,20 +1749,233 @@
     }
 
     function spellReplace(mf, w, text) {
-        const pos = mf.position, style = { ...mf._mathfield.model.at(w.start + 1).style };
+        const model = mf._mathfield.model, pos = mf.position, style = { ...(model.at(w.start + 1) ?? model.at(w.start))?.style };
         mf.selection = { ranges: [[w.start, w.end]], direction: "forward" };
-        mf.insert(text, { insertionMode: "replaceSelection", mode: "text", format: "text", style });
+        if (text) mf.insert(text, { insertionMode: "replaceSelection", mode: "text", format: "text", style });
+        else mf.executeCommand("deleteBackward");
         mf.position = pos >= w.end ? pos + text.length - (w.end - w.start) : pos;
         spellSchedule(mf);
     }
 
+    const grammar = (() => {
+        const set = s => new Set(s.split(" "));
+        const phrases = list => list.map(p => p.split(" "));
+        const SUBJECTS = set("jeg du han hun vi man den det de der");
+        const PERSONAL = set("jeg du han hun vi man");
+        const MODALS = set("kan kunne skal skulle vil ville må måtte bør burde tør turde gider gad");
+        const MODAL_INF = { kan: "kunne", skal: "skulle", vil: "ville", må: "måtte", bør: "burde", tør: "turde", gider: "gide" };
+        const INF_MODALS = set("kunne skulle ville måtte burde turde gide");
+        const ADVERBS = set("ikke også altid aldrig gerne ofte tit nok jo vel bare kun allerede stadig snart godt heller faktisk måske sikkert");
+        const CLAUSE_ADV = set("ikke aldrig altid også ofte tit gerne allerede stadig");
+        const FRONTED = phrases(["derfor", "desuden", "dernæst", "derefter", "herefter", "bagefter", "først", "endelig", "alligevel", "heldigvis", "desværre", "igen", "ofte", "tit", "altid", "i dag", "i går", "i morgen", "til sidst", "for eksempel", "til gengæld", "med andre ord", "på den måde"]);
+        const SUBORD = phrases(["selv om", "efter at", "hvis", "når", "selvom", "fordi", "mens", "da", "før", "inden", "siden", "idet", "eftersom", "skønt", "medmindre", "om"]);
+        const IKKE_SUBORD = set("hvis når selvom mens om da før inden siden idet eftersom skønt medmindre");
+        const COORD = set("og men eller for");
+        const RESUME = set("så derfor bagefter derefter nu da");
+        const SAY = set("ved vidste tror troede synes syntes mener mente håber håbede siger sagde tænker tænkte viser viste betyder betød ser så antager antog");
+        const BREAKS = set("og men eller for at som der hvis når selvom fordi mens da før inden siden om end hvad hvem hvor hvilken hvilket hvilke hvorfor hvordan hvornår");
+        const PARTICLES = set("ud ind op ned hjem hjemme færdig færdige igen nu også bagefter først væk over");
+        const QUESTION = set("hvad hvem hvor hvilken hvilket hvilke hvorfor hvordan hvornår");
+        const DOUBLE_OK = set("det der så at den de");
+        const ABBREV = set("f.eks fx bl.a ca osv dvs evt mht pga jf nr kl stk m.m m.fl o.l s.u t.o.m inkl ekskl vs e.g i.e etc min max mv");
+        const DA = set("og at er det en på til med som af den har ikke jeg vi kan der var han hun skal vil også så men om eller hvis når fordi efter blev bliver meget være du et skulle kunne ville hvad hvor sig ud op");
+        const EN = set("the and is are of to in that it on with as was be this not you we they he she will would or if when because there their what which can has");
+
+        function build(aff, dic) {
+            const rules = {};
+            for (const line of aff.split("\n")) {
+                const f = line.trim().split(/\s+/);
+                if (f[0] !== "SFX" || f.length < 5) continue;
+                (rules[f[1]] ??= []).push({ strip: f[2] === "0" ? "" : f[2], add: f[3].split("/")[0].replace(/^0$/, ""), cond: new RegExp(f[4] + "$"), tag: f[5] ?? "" });
+            }
+            const forms = (w, flag, tag) => (rules[flag] ?? []).filter(r => r.tag === tag && r.cond.test(w) && w.endsWith(r.strip)).map(r => w.slice(0, w.length - r.strip.length) + r.add);
+            const pres = new Map(), inf = new Map(), finite = new Set();
+            for (const line of dic.split("\n").slice(1)) {
+                const [head = "", ...fields] = line.trim().split(/\s+/);
+                const [raw, flagText] = head.split("/");
+                const word = raw.toLowerCase(), flags = flagText ? flagText.split(",") : [];
+                const al = fields.filter(f => f.startsWith("al:")).map(f => f.slice(3).toLowerCase());
+                if (flags.includes("21")) {
+                    for (const p of forms(word, "21", "+NUTID")) { pres.set(p, word); inf.set(word, p); }
+                    for (const flag of ["1", "20"]) if (flags.includes(flag)) forms(word, flag, "+DATID").forEach(p => finite.add(p));
+                } else if (al.some(f => f.endsWith("ende")) || al.includes(word + "r")) {
+                    const p = al.includes(word + "r") ? word + "r" : !al[0].endsWith("s") ? al[0] : al.find(f => f === word.slice(0, -1) && f.endsWith("r")) ?? al[0];
+                    pres.set(p, word);
+                    inf.set(word, p);
+                    al.filter(f => f !== p && !/(s|'|ende|t|ede|en|ens|ne|nes)$/.test(f)).forEach(f => finite.add(f));
+                } else if (word.endsWith("es") && al.some(f => /[td]es$/.test(f))) [word, ...al].forEach(f => finite.add(f));
+            }
+            return { pres, inf, finite };
+        }
+
+        function tokens(chars) {
+            const out = [], text = c => typeof c === "string";
+            for (let i = 0; i < chars.length;) {
+                const start = i, c = chars[i];
+                let type;
+                if (c === null) { while (chars[i] === null) i++; type = "m"; }
+                else if (/\s/.test(c)) { while (text(chars[i]) && /\s/.test(chars[i])) i++; type = "s"; }
+                else if (/[\p{L}\d]/u.test(c)) {
+                    while (text(chars[i]) && (/[\p{L}\d]/u.test(chars[i]) || /[-']/.test(chars[i]) && /[\p{L}\d]/u.test(chars[i + 1] ?? ""))) i++;
+                    type = /\p{L}/u.test(chars.slice(start, i).join("")) ? "w" : "n";
+                } else { i++; type = "p"; }
+                const t = chars.slice(start, i).map(ch => ch ?? "").join("");
+                out.push({ type, text: t, lower: t.toLowerCase(), start, end: i });
+            }
+            return out;
+        }
+
+        function check(chars, lex) {
+            const all = tokens(chars), c = [], issues = [];
+            all.forEach((t, i) => { if (t.type !== "s") c.push({ ...t, gap: all[i - 1]?.type === "s" ? all[i - 1] : null }); });
+            const w = t => t?.type === "w" ? t.lower : null;
+            const finite = x => lex.pres.has(x) || lex.finite.has(x) || MODALS.has(x);
+            const verb = x => finite(x) && !COORD.has(x) && x !== "så";
+            const infOf = x => lex.pres.get(x) ?? MODAL_INF[x];
+            const subj = t => SUBJECTS.has(w(t));
+            const upper = t => t?.type === "w" && /^\p{Lu}/u.test(t.text);
+            const cap = s => s[0].toUpperCase() + s.slice(1);
+            const like = (orig, s) => /^\p{Lu}/u.test(orig) ? cap(s) : s;
+            const add = (rule, a, b, message, fix) => issues.push({ rule, start: a.start, end: b.end, message, fix });
+            const put = (a, b, text) => ({ start: a.start, end: b.end, text });
+            const after = (t, text) => ({ start: t.end, end: t.end, text });
+            const adverbs = (s, i) => { while (ADVERBS.has(w(s[i]))) i++; return i; };
+            const clause = (s, i) => { if (!subj(s[i])) return -1; const j = adverbs(s, i + 1); return finite(w(s[j])) ? j : -1; };
+            const starts = (s, list) => { for (const p of list) if (p.every((x, k) => w(s[k]) === x)) return p.length; return 0; };
+            const swap = (s, i, j) => put(s[i], s[j], [s[j].text, ...s.slice(i, j).map(t => t.text)].join(" "));
+            const closes = t => PARTICLES.has(w(t)) || ADVERBS.has(w(t)) || ["n", "m"].includes(t?.type) || finite(w(t)) && !SAY.has(w(t));
+            const chunk = j => { let k = j, out = ""; while (k > 0 && (c[k - 1].type === "w" || c[k - 1].text === ".") && c[k - 1].end === c[k].start) out = c[--k].text + out; return out.toLowerCase(); };
+            const soft = j => { const k = chunk(j); return ABBREV.has(k) || /^(\p{L}\.)*\p{L}$/u.test(k) || c[j - 1]?.type === "n"; };
+            const end = j => {
+                const t = c[j];
+                if (t.type !== "p" || !".!?:;".includes(t.text)) return false;
+                if (t.text !== ".") return true;
+                if (c[j + 1]?.text === "." && c[j + 1].start === t.end || c[j - 1]?.text === "." && c[j - 1].end === t.start) return false;
+                return !soft(j) || !c[j + 1] || upper(c[j + 1]);
+            };
+            const danish = s => { let da = 0, en = 0; for (const t of s) { if (DA.has(w(t))) da++; if (EN.has(w(t))) en++; } return da > en; };
+
+            const sentences = [];
+            let cur = [];
+            c.forEach((t, j) => { cur.push(t); if (end(j)) { sentences.push(cur); cur = []; } });
+            if (cur.length) sentences.push(cur);
+
+            c.forEach((t, j) => {
+                const prev = c[j - 1], next = c[j + 1];
+                if (t.type === "w" && w(prev) === t.lower && !DOUBLE_OK.has(t.lower)) add("R9", prev, t, "Ordet står to gange.", { start: prev.end, end: t.end, text: "" });
+                if (t.type !== "p") return;
+                const touchPrev = prev && prev.end === t.start, touchNext = next && next.start === t.end;
+                if (",.!?;:".includes(t.text) && t.gap && prev && !(t.text === "." && next?.text === "." && touchNext) && !(t.text === ":" && prev.type !== "w" && next && next.type !== "w"))
+                    add("R11", t.gap, t, "Der skal ikke være mellemrum før tegnet.", put(t.gap, t.gap, ""));
+                if (".!?".includes(t.text) && end(j) && next?.type === "w" && next.gap && /^\p{Ll}/u.test(next.text))
+                    add("R10", next, next, "En ny sætning skal starte med stort bogstav.", put(next, next, cap(next.text)));
+                if (touchPrev && touchNext && prev.type === "w" && next.type === "w" && ",.!?;:".includes(t.text) && prev.text.length > 1 && next.text.length > 1 && (t.text !== "." || upper(next) && !soft(j)))
+                    add("P2", prev, next, "Der mangler mellemrum efter tegnet.", after(t, " "));
+                if (next?.type === "p" && touchNext && ",.;:".includes(t.text) && ",.;:".includes(next.text) && !(t.text === "." && next.text === "." && (c[j + 2]?.text === "." || prev?.text === ".")))
+                    add("P3", t, next, "Tegnet står to gange.", put(t, next, t.text === "." || next.text === "." ? "." : t.text));
+            });
+            all.forEach((t, i) => { if (t.type === "s" && t.text.length > 1 && i > 0 && i < all.length - 1) add("R11", t, t, "Der er to mellemrum.", put(t, t, " ")); });
+
+            for (const s of sentences) {
+                if (!danish(s)) continue;
+                const sub = starts(s, SUBORD), front = starts(s, FRONTED);
+                if (front && clause(s, front) >= 0) {
+                    const j = clause(s, front);
+                    add("R4", s[front], s[j], `Når sætningen starter med »${s.slice(0, front).map(t => t.lower).join(" ")}«, skal verbet stå før grundleddet.`, swap(s, front, j));
+                }
+                if (sub) {
+                    const k = s.findIndex((t, i) => i >= sub && t.text === ",");
+                    const j = k > 0 ? clause(s, k + 1) : -1;
+                    if (j >= 0 && s.slice(sub, k).some(t => finite(w(t)))) add("R5", s[k + 1], s[j], "Efter en ledsætning skal verbet stå før grundleddet.", swap(s, k + 1, j));
+                    const v1 = s.findIndex((t, i) => i >= sub && finite(w(t)));
+                    let b = v1 - 1;
+                    while (ADVERBS.has(w(s[b]))) b--;
+                    if (v1 >= 0 && (subj(s[b]) || !subj(s[v1 + 1]))) for (let j = v1 + 1; j < s.length && s[j].text !== ","; j++) {
+                        const v = clause(s, j), x = w(s[j]);
+                        if (j === v1 + 1 && finite(x) && !lex.inf.has(x) && !INF_MODALS.has(x) && !COORD.has(x) && x !== "så") {
+                            add("K1", s[j - 1], s[j], "Der mangler komma efter ledsætningen.", after(s[j - 1], ","));
+                            break;
+                        }
+                        if (v >= 0 && PERSONAL.has(w(s[j])) && closes(s[j - 1])) {
+                            add("K1", s[j - 1], s[v], "Der mangler komma efter ledsætningen, og verbet skal stå før grundleddet.", { start: s[j - 1].end, end: s[v].end, text: `, ${[s[v].text, ...s.slice(j, v).map(t => t.text)].join(" ")}` });
+                            break;
+                        }
+                        if (!finite(w(s[j])) || !subj(s[j + 1])) continue;
+                        const k = w(s[j - 1]) === "så" ? j - 1 : j;
+                        add("K1", s[k - 1], s[k], "Der mangler komma efter ledsætningen.", after(s[k - 1], ","));
+                        break;
+                    }
+                }
+                if (subj(s[0]) && s[1]?.text === "," && finite(w(s[2]))) add("K3", s[0], s[2], "Der skal ikke være komma mellem grundled og verballed.", put(s[1], s[1], ""));
+                s.forEach((t, i) => {
+                    const x = w(t);
+                    if (x === "at" || MODALS.has(x)) {
+                        let j = adverbs(s, i + 1);
+                        if (x !== "at" && subj(s[j])) j = adverbs(s, j + 1);
+                        const v = w(s[j]);
+                        let k = j + 1;
+                        while (k < s.length && s[k].text !== "," && !verb(w(s[k]))) k++;
+                        const ok = x === "at" ? infOf(v) && !verb(w(s[k])) && !subj(s[j + 1]) : lex.pres.has(v) && !MODALS.has(v) && !lex.inf.has(w(s[adverbs(s, j + 1)]));
+                        if (ok && !upper(s[j + 1]))
+                            add(x === "at" ? "R1" : "R2", s[j], s[j], `Efter »${x}« skal verbet stå i navneform: »${infOf(v)}«.`, put(s[j], s[j], like(s[j].text, infOf(v))));
+                    }
+                    if (PERSONAL.has(x) && !s.slice(0, i).some(u => MODALS.has(w(u)))) {
+                        const j = adverbs(s, i + 1), v = w(s[j]);
+                        if (lex.inf.has(v) && !finite(v)) add("R3", s[j], s[j], `Mangler der nutids-r? Efter »${x}« skal verbet bøjes: »${lex.inf.get(v)}«.`, put(s[j], s[j], like(s[j].text, lex.inf.get(v))));
+                    }
+                    if (IKKE_SUBORD.has(x) && subj(s[i + 1]) && finite(w(s[i + 2])) && CLAUSE_ADV.has(w(s[i + 3])))
+                        add("R6", s[i + 2], s[i + 3], `I en ledsætning skal »${s[i + 3].lower}« stå før verbet.`, put(s[i + 2], s[i + 3], `${s[i + 3].text} ${s[i + 2].text}`));
+                    if (COORD.has(x) && i > 0 && s[i - 1].text !== "," && !sub && s.slice(0, i).some(u => finite(w(u))) && !s.slice(1, i).some(u => BREAKS.has(w(u))) && (clause(s, i + 1) >= 0 || RESUME.has(w(s[i + 1])) && finite(w(s[i + 2])) && subj(s[i + 3])))
+                        add("K2", s[i - 1], t, `Der mangler komma før »${x}«, fordi der starter en ny helsætning.`, after(s[i - 1], ","));
+                    if (t.text === "," && ["og", "eller"].includes(w(s[i + 1])) && clause(s, i + 2) < 0 && !(RESUME.has(w(s[i + 2])) && finite(w(s[i + 3])))) {
+                        const from = Math.max(0, i - 5), k = s.slice(from, i).map(u => u.text).lastIndexOf(",");
+                        if (k >= 0 && !s.slice(from + k + 1, i).some(u => finite(w(u)) || u.type === "p")) add("K4", t, s[i + 1], `Der skal ikke være komma før »${w(s[i + 1])}« i en opremsning.`, put(t, t, ""));
+                    }
+                    if (PERSONAL.has(x) && i > 1 && closes(s[i - 1]) && clause(s, i) >= 0 && !sub && !(w(s[0]) === "det" && ["er", "var", "bliver", "blev"].includes(w(s[1])))) {
+                        let k = i - 1;
+                        while (k >= 0 && !finite(w(s[k])) && !BREAKS.has(w(s[k])) && s[k].type !== "p") k--;
+                        if (k >= 0 && finite(w(s[k])) && !SAY.has(w(s[k])) && !BREAKS.has(w(s[k])))
+                            add("P5", s[i - 1], t, "To sætninger uden tegn imellem. Mangler der punktum eller komma?", { start: s[i - 1].end, end: t.end, text: `. ${cap(t.text)}` });
+                    }
+                });
+            }
+
+            const last = sentences.at(-1), tail = c.at(-1);
+            if (last && ["w", "n"].includes(tail?.type) && danish(last) && last.filter(t => t.type === "w").length >= 3 && last.some(t => finite(w(t)))) {
+                const ask = QUESTION.has(w(last[0])) || finite(w(last[0])) && subj(last[1]);
+                add("P1", tail, tail, ask ? "Der mangler spørgsmålstegn til sidst i sætningen." : "Der mangler punktum til sidst i sætningen.", after(tail, ask ? "?" : "."));
+            }
+            return issues.sort((a, b) => a.start - b.start);
+        }
+
+        return { build, check };
+    })();
+
+    const grammarKey = (chars, g) => g.rule + ":" + chars.slice(g.start, g.end).join("");
+
+    function grammarIssues(mf, all = false) {
+        if (!spell.grammar || isOut(mf) || !isText(mf)) return [];
+        const chars = spellChars(mf), typing = !all && document.activeElement === mf && mf.selectionIsCollapsed ? mf.position : -1;
+        return grammar.check(chars, spell.grammar).filter(g => !(typing >= g.start && typing <= g.end) && !spell.skipped.has(grammarKey(chars, g)));
+    }
+
     function closeSpellMenu() { spellMenu.style.display = "none"; }
+
+    function openGrammarMenu(mf, g, x, y) {
+        const chars = spellChars(mf);
+        const fixed = [...chars.slice(g.start, g.fix.start), ...g.fix.text, ...chars.slice(g.fix.end, g.end)].map(c => c ?? "…").join("").trim();
+        showSpellMenu([[g.message, null, "note"], null, [fixed || "Ret", () => { spellReplace(mf, g.fix, g.fix.text); record(); }, "fix"], ["Ignorer", () => { spell.skipped.add(grammarKey(chars, g)); lines().forEach(spellSchedule); }]], x, y);
+    }
 
     function openSpellMenu(mf, w, x, y) {
         const ignore = () => { spell.ignored.add(w.text.toLowerCase()); lines().forEach(spellSchedule); };
         const items = spellSuggest(w.text).map(s => [s, () => { spellReplace(mf, w, s); record(); }, "fix"]);
         if (!items.length) items.push(["Ingen forslag", null, "off"]);
         items.push(null, ["Ignorer alle", ignore], ["Tilføj til ordbog", () => { ignore(); bridge?.addWord(w.text.toLowerCase()); }]);
+        showSpellMenu(items, x, y);
+    }
+
+    function showSpellMenu(items, x, y) {
         spellMenu.replaceChildren(...items.map(item => {
             const el = document.createElement("div");
             if (!item) { el.className = "sep"; return el; }
@@ -1771,10 +1994,12 @@
         if (!mf) return;
         const offset = mf.getOffsetFromPoint(e.clientX, e.clientY);
         const w = spellMisspelled(mf, true).find(w => offset >= w.start && offset <= w.end);
-        if (!w) return;
+        const g = w ? null : grammarIssues(mf, true).find(g => offset >= g.start && offset <= g.end);
+        if (!w && !g) return;
         e.preventDefault();
         e.stopPropagation();
-        openSpellMenu(mf, w, e.clientX, e.clientY);
+        if (w) openSpellMenu(mf, w, e.clientX, e.clientY);
+        else openGrammarMenu(mf, g, e.clientX, e.clientY);
     }, true);
     window.addEventListener("pointerdown", e => { if (!spellMenu.contains(e.target)) closeSpellMenu(); }, true);
     window.addEventListener("blur", closeSpellMenu);
@@ -1786,6 +2011,10 @@
         spell.da = da;
         spell.en = en;
         spell.ready = true;
+        lines().forEach(spellSchedule);
+        return Promise.all([spellRead("spell/da/index.aff"), spellRead("spell/da/index.dic")]);
+    }).then(([aff, dic]) => {
+        spell.grammar = grammar.build(aff, dic);
         lines().forEach(spellSchedule);
     });
 

@@ -4030,7 +4030,7 @@ class MainWindow(QMainWindow):
             self.slide_to(self.stack.widget(1))
             self.interpreter_tabs.setCurrentIndex(self.interpreter_stack.indexOf(dirty[0]))
             names = ", ".join(self.tab_name(self.interpreter_stack.indexOf(v)) for v in dirty)
-            if not self.ask_close("Luk Carbon", f"Vil du lukke Carbon?\n{names} er ikke gemt og går tabt."):
+            if not self.ask_close("Luk Carbon", f"Vil du lukke Carbon?\n{names} er ikke gemt og ændringer vil gå tabt."):
                 event.ignore()
                 return
         for view in views:
