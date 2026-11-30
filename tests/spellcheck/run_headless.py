@@ -16,7 +16,7 @@ shot = sys.argv[3] if len(sys.argv) > 3 else None
 timeout = int(os.environ.get("TIMEOUT_MS", "60000"))
 
 app = QApplication(sys.argv)
-KEYS = {"z": Qt.Key_Z, "1": Qt.Key_1, "2": Qt.Key_2, "enter": Qt.Key_Return}
+KEYS = {"z": Qt.Key_Z, "1": Qt.Key_1, "2": Qt.Key_2, "enter": Qt.Key_Return, "tab": Qt.Key_Tab, "backspace": Qt.Key_Backspace}
 
 
 def act(message):
