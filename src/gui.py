@@ -1747,13 +1747,6 @@ def clear_if_empty(body):
         output.setText("")
     return True
 
-def labeled(label, result):
-    result = str(result)
-    return result if not result or result.startswith("Error") else f"{label} = {result}"
-
-def with_equals(result):
-    return result if result.startswith("Error") else "\n".join(line.replace(":", " =", 1) for line in result.splitlines())
-
 def unit_panel():
     body = QWidget()
     layout = QVBoxLayout(body)
@@ -1786,7 +1779,7 @@ def unit_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"EnhedKonvertering({value_input.text()},{unit_input.text()})")
-        output.setText(labeled(value_input.text().replace("[", " ").replace("]", ""), result.get(0, "")))
+        output.setText(result.get(0, ""))
 
     calc_btn.clicked.connect(calc)
     value_input.returnPressed.connect(calc)
@@ -1925,8 +1918,8 @@ def analyse_panel():
             masseprocent.setText(result)
             return
         for box, line in zip(outputs, lines):
-            box.setText(with_equals(line.strip()))
-        masseprocent.setText("Masseprocent:\n" + with_equals("\n".join(lines[6:])))
+            box.setText(line.strip())
+        masseprocent.setText("Masseprocent:\n" + "\n".join(lines[6:]))
 
     calc_btn.clicked.connect(calc)
     input.returnPressed.connect(calc)
@@ -2004,7 +1997,7 @@ def udbytte_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"UdbytteProcent({praktisk_input.text()},{teori_input.text()})").get(0, "")
-        output.setText(labeled("Udbytte", result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     praktisk_input.returnPressed.connect(calc)
@@ -2036,7 +2029,7 @@ def volumen_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"VolumenProcent({specifik_input.text()},{samlet_input.text()})").get(0, "")
-        output.setText(labeled("Volumenprocent", result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     specifik_input.returnPressed.connect(calc)
@@ -2068,7 +2061,7 @@ def masse_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"MasseProcent({specifik_input.text()},{samlet_input.text()})").get(0, "")
-        output.setText(labeled("Masseprocent", result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     specifik_input.returnPressed.connect(calc)
@@ -2124,7 +2117,7 @@ def mængde_panel():
         args = ",".join(f"{key}={field.text()}" for key, field in fields if field.text())
         result = interpreter.EV().ev(f"MængdeBeregning({args})").get(0, "")
 
-        output.setText(with_equals(result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     masse_input.returnPressed.connect(calc)
@@ -2157,7 +2150,7 @@ def dna_peptid_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"DNATilPeptid({DNA_input.text()})").get(0, "")
-        output.setText(labeled("Peptidkæde", result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     DNA_input.returnPressed.connect(calc)
@@ -2185,7 +2178,7 @@ def rna_peptid_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"RNATilPeptid({RNA_input.text()})").get(0, "")
-        output.setText(labeled("Peptidkæde", result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     RNA_input.returnPressed.connect(calc)
@@ -2219,7 +2212,7 @@ def puffer_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"Puffer({syre_konc_input.text()},{base_konc_input.text()},{pks_input.text()})").get(0, "")
-        output.setText(labeled("pH", result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     syre_konc_input.returnPressed.connect(calc)
@@ -2256,7 +2249,7 @@ def ph_konc_panel():
             h3o_output.setText(result)
             oh_output.setText("")
             return
-        h3o, oh = with_equals(result).splitlines()
+        h3o, oh = result.replace(":", " =").splitlines()
         h3o_output.setText(h3o)
         oh_output.setText(oh)
 
@@ -2291,7 +2284,7 @@ def mut_panel():
         if clear_if_empty(body):
             return
         result = interpreter.EV().ev(f"MutationsAnalyse({rask_input.text()}, {mut_input.text()})").get(0, "")
-        output.setText(labeled("Mutationstype", result))
+        output.setText(result)
 
     calc_btn.clicked.connect(calc)
     rask_input.returnPressed.connect(calc)
