@@ -135,8 +135,29 @@
                   "ArcSinh", "ArcCosh", "ArcTanh", "Cbrt", "Abs", "Floor", "Ceil", "Round", "Degrees", "Radians",
                   "Gamma", "Erf"];
     const MATH_CALL = new RegExp(String.raw`(?<![A-Za-zæøåÆØÅ\\])(${MATH.join("|")})(?=\\left\(|\()`, "g");
-    const SYMBOLS = new Map([["sqrt", "\\sqrt{#?}"],["kvadratrod", "\\sqrt{#?}"] , ["Pi", "\\pi"], ["Euler", "\\exponentialE"], ["uendelig", "\\infty"], ["inf", "\\infty"]]);
-    const SYMBOL_LABELS = new Map([["sqrt", "√"],["kvadratrod", "√"] , ["Pi", "π"], ["Euler", "e"], ["uendelig", "∞"], ["inf", "∞"]]);
+    const SYMBOLS = new Map([["sqrt", "\\sqrt{#?}"],["kvadratrod", "\\sqrt{#?}"] , ["uendelig", "\\infty"], ["inf", "\\infty"]]);
+    const SYMBOL_LABELS = new Map([["sqrt", "√"],["kvadratrod", "√"] , ["uendelig", "∞"], ["inf", "∞"]]);
+    const CONSTANTS = [
+        ["\\pi", "π", "Pi"],
+        ["\\exponentialE", "e", "Euler", "Eulerstal"],
+        ["\\mathit{c}", "c", "SpeedOfLight", "Lyshastighed"],
+        ["\\mathit{g}", "g", "Gravity", "Tyngdeacceleration"],
+        ["\\mathit{G}", "G", "GravitationalConstant", "Gravitationskonstant"],
+        ["\\mathit{h}", "h", "Planck", "Plancks"],
+        ["\\mathit{e}", "q_e", "ElementaryCharge", "Elementarladning"],
+        ["\\mathit{k}_{B}", "k_B", "Boltzmann", "Boltzmannskonstant"],
+        ["\\mathit{N}_{A}", "N_A", "Avogadro"],
+        ["\\mathit{R}", "R", "GasConstant", "Gaskonstant"],
+        ["\\mathit{F}", "F", "Faraday", "Faradaykonstant"],
+        ["\\mathit{\\epsilon}_{0}", "ε_0", "VacuumPermittivity", "Vakuumpermittivitet"],
+        ["\\mathit{\\mu}_{0}", "μ_0", "VacuumPermeability", "Vakuumpermeabilitet"],
+        ["\\mathit{\\sigma}", "σ", "StefanBoltzmann"],
+        ["\\mathit{m}_{e}", "m_e", "ElectronMass", "Elektronmasse"],
+        ["\\mathit{m}_{p}", "m_p", "ProtonMass", "Protonmasse"],
+        ["\\mathit{K}_{w}", "K_w", "WaterIonProduct", "Vandetsionprodukt"],
+        ["\\mathit{V}_{m}", "V_m", "MolarVolume", "Molarvolumen"],
+    ];
+    for (const [latex, symbol, ...names] of CONSTANTS) for (const name of names) { SYMBOLS.set(name, latex); SYMBOL_LABELS.set(name, symbol); }
 
     const FUNCTIONS = ["Help", "Afstem","PHBeregning","POHBeregning","EnhedKonvertering","Loop","Analyse",
                     "BjerrumDiagram","UdbytteProcent","VolumenProcent","MasseProcent",
@@ -287,7 +308,7 @@
         const func = strip(mf.value).match(/^([A-Za-zæøåÆØÅ]+)\\left\(/)?.[1];
         const args = ARGS[func] ?? [];
         const opened = strip(mf.getValue(mf.position - 1, mf.position, "latex")) === BOX;
-        matches = word ? [...new Set([...args, ...FUNCTIONS,...MATH, ...SYMBOLS.keys(), ...variables()])].filter(f => f.toLowerCase().startsWith(word) && (f.toLowerCase() !== word || SYMBOLS.has(f)))
+        matches = word ? [...new Set([...args, ...FUNCTIONS,...MATH, ...SYMBOLS.keys(), ...variables()])].filter(f => f.toLowerCase().startsWith(word) && (f.toLowerCase() !== word || SYMBOLS.has(f))).filter((f, i, all) => !SYMBOLS.has(f) || all.findIndex(g => SYMBOLS.get(g) === SYMBOLS.get(f)) === i)
                 : opened ? args : [];
         active = 0;
         if (!matches.length) return hideSuggest();
@@ -300,7 +321,11 @@
         suggest.innerHTML = "";
         matches.forEach((f,i) => {
             const el = document.createElement("div");
-            el.textContent = SYMBOL_LABELS.get(f) ?? f;
+            const label = SYMBOL_LABELS.get(f);
+            if (label?.includes("_")) {
+                const [base, sub] = label.split("_");
+                el.append(base, Object.assign(document.createElement("sub"), { textContent: sub }));
+            } else el.textContent = label ?? f;
             el.style.color = wordColor(f) ?? "";
             if (i === active) el.classList.add("active");
             el.addEventListener("mousedown", e => { e.preventDefault(); active = i; accept(); })
