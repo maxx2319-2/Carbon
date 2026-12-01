@@ -102,6 +102,7 @@ from PySide6.QtGui import (
 )
 import re
 import interpreter
+import parser
 import chem
 from mat import Vector
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -2429,18 +2430,44 @@ class RichButton(QPushButton):
         super().leaveEvent(event)
 
 
+SUPERSCRIPT = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+
+def constant_value(value):
+    if 1e-3 <= abs(value) < 1e5:
+        return f"{value:.6g}"
+    mantissa, exponent = f"{value:.4g}".split("e")
+    return f"{mantissa}·10{str(int(exponent)).translate(SUPERSCRIPT)}"
+
+def constant_unit(unit):
+    part = lambda text: "·".join(re.sub(r"\^(-?\d+)", lambda m: m[1].translate(SUPERSCRIPT), u) for u in text.split())
+    top, _, bottom = unit.partition("/")
+    if not bottom:
+        return part(top)
+    if not top:
+        return part(bottom) + "⁻¹"
+    return f"{part(top)}/({part(bottom)})" if " " in bottom else f"{part(top)}/{part(bottom)}"
+
+def constant_tip(name, latex):
+    if latex not in CONSTANT_LATEX:
+        return name
+    value, unit = parser.CONSTANTS[CONSTANT_LATEX[latex]]
+    return f"{name}: {constant_value(value)} {constant_unit(unit)}".strip()
+
 def symbol_grid(symbols, insert, columns=6):
     grid_widget = QWidget()
     grid = QGridLayout(grid_widget)
     grid.setContentsMargins(0,0,0,0)
     grid.setSpacing(2)
-    for i, (label, latex) in enumerate(symbols):
+    for i, (label, latex, *tip) in enumerate(symbols):
         btn = RichButton(label) if "<" in label or label.endswith(".svg") else QPushButton(label)
         btn.setFocusPolicy(Qt.NoFocus)
         btn.setStyleSheet(f"""
             QPushButton {{ color: {BUTTON}; font-size: 18px; font-family: 'DejaVu Sans'; border: none; padding: 4px; }}
             QPushButton:hover {{ color: {HOVER}; }}
+            QToolTip {{ background-color: {BUTTON}; color: {TEXT}; border: 1px solid {HEADER}; }}
         """)
+        if tip:
+            btn.setToolTip(tip[0])
         btn.clicked.connect(lambda _=False, l=latex: insert(l))
         grid.addWidget(btn, i // columns, i % columns)
     return grid_widget
@@ -3265,27 +3292,27 @@ class MainWindow(QMainWindow):
                 ("f(x)", r"#?\left(#?\right)"),
                 ("f(x)=", r"#?\left(#?\right)=#?"),
             ], insert, 4)),
-            ("Konstanter", symbol_grid([
-                ("π", r"\pi"),
-                ("e", r"\exponentialE"),
-                ("∞", r"\infty"),
-                ("c", r"\mathit{c}"),
-                ("g", r"\mathit{g}"),
-                ("G", r"\mathit{G}"),
-                ("h", r"\mathit{h}"),
-                ("q<sub>e</sub>", r"\mathit{e}"),
-                ("k<sub>B</sub>", r"\mathit{k}_{B}"),
-                ("N<sub>A</sub>", r"\mathit{N}_{A}"),
-                ("R", r"\mathit{R}"),
-                ("F", r"\mathit{F}"),
-                ("ε<sub>0</sub>", r"\mathit{\epsilon}_{0}"),
-                ("μ<sub>0</sub>", r"\mathit{\mu}_{0}"),
-                ("σ", r"\mathit{\sigma}"),
-                ("m<sub>e</sub>", r"\mathit{m}_{e}"),
-                ("m<sub>p</sub>", r"\mathit{m}_{p}"),
-                ("K<sub>w</sub>", r"\mathit{K}_{w}"),
-                ("V<sub>m</sub>", r"\mathit{V}_{m}"),
-            ], insert, 5)),
+            ("Konstanter", symbol_grid([(label, latex, constant_tip(name, latex)) for label, latex, name in [
+                ("π", r"\pi", "Pi"),
+                ("e", r"\exponentialE", "Eulers tal"),
+                ("∞", r"\infty", "Uendelig"),
+                ("c", r"\mathit{c}", "Lyshastighed"),
+                ("g", r"\mathit{g}", "Tyngdeacceleration"),
+                ("G", r"\mathit{G}", "Gravitationskonstant"),
+                ("h", r"\mathit{h}", "Plancks konstant"),
+                ("q<sub>e</sub>", r"\mathit{e}", "Elementarladning"),
+                ("k<sub>B</sub>", r"\mathit{k}_{B}", "Boltzmanns konstant"),
+                ("N<sub>A</sub>", r"\mathit{N}_{A}", "Avogadros tal"),
+                ("R", r"\mathit{R}", "Gaskonstant"),
+                ("F", r"\mathit{F}", "Faradays konstant"),
+                ("ε<sub>0</sub>", r"\mathit{\epsilon}_{0}", "Vakuumpermittivitet"),
+                ("μ<sub>0</sub>", r"\mathit{\mu}_{0}", "Vakuumpermeabilitet"),
+                ("σ", r"\mathit{\sigma}", "Stefan-Boltzmanns konstant"),
+                ("m<sub>e</sub>", r"\mathit{m}_{e}", "Elektronmasse"),
+                ("m<sub>p</sub>", r"\mathit{m}_{p}", "Protonmasse"),
+                ("K<sub>w</sub>", r"\mathit{K}_{w}", "Vandets ionprodukt"),
+                ("V<sub>m</sub>", r"\mathit{V}_{m}", "Molarvolumen"),
+            ]], insert, 5)),
             ("Calculus", symbol_grid([
                 ("∫", r"\int #?\,\differentialD #?"),
                 ("Integral_ab.svg", r"\int_{#?}^{#?}#?\,\differentialD #?"),
