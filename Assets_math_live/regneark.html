@@ -832,7 +832,16 @@
         }
 
         const prev = prevLine(mf), next = nextLine(mf);
-        if (e.key === "Enter" && modeOf(mf) === "section") { stop(); delete mf.dataset.collapsed; focusLine(newLine(mf), "start"); record(); return; }
+        if (e.key === "Enter" && modeOf(mf) === "section") {
+            stop();
+            let last = mf;
+            if (mf.dataset.collapsed) while (last.nextElementSibling && (isOut(last.nextElementSibling) || depthOf(last.nextElementSibling) > depthOf(mf))) last = last.nextElementSibling;
+            const line = newLine(last);
+            if (mf.dataset.collapsed) { if (depthOf(mf)) line.dataset.depth = depthOf(mf); else delete line.dataset.depth; }
+            focusLine(line, "start");
+            record();
+            return;
+        }
         if (e.key === "Enter") {
             // split the line at the cursor, like a normal text editor
             stop();
