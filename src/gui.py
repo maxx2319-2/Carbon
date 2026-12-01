@@ -3491,19 +3491,14 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence.PreviousChild, page, lambda: self.switch_tab(-1), Qt.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence("Ctrl+."), page, add_section, Qt.WidgetWithChildrenShortcut)
 
-        file_btn.setIcon(hover_icon("Save.svg"))
-        file_btn.setIconSize(QSize(24,24))
+        file_btn.setText("Fil")
         file_btn.setToolTip("Fil")
         file_btn.setFocusPolicy(Qt.NoFocus)
         file_btn.setPopupMode(QToolButton.InstantPopup)
         file_btn.setMenu(file_menu)
-        file_btn.setStyleSheet(f"""
-            QToolButton {{ border: none; }}
-            QToolButton::menu-indicator {{ image: none; }}
-            QToolTip {{ background-color: {BUTTON}; color: {TEXT}; border: 1px solid {HEADER}; }}
-        """)
+        file_btn.setStyleSheet(tool_style)
 
-        bar_layout.addWidget(file_btn)
+        bar_layout.insertWidget(bar_layout.indexOf(insert_btn) + 1, file_btn)
 
         self.interpreter_tabs = QTabBar()
         self.interpreter_tabs.setExpanding(False)

@@ -504,8 +504,7 @@ def test_panel_errors_render_as_text(window):
     assert "\\text" in js(outputs[0], "mf.value")
 
 
-@pytest.mark.xfail(reason="R-15: the Fil button isn't auto-raised, so Save_Hover.svg is never shown", strict=True)
-def test_save_button_shows_its_hover_icon(window):
+def test_file_button_shows_hover(window):
     window.open_interpreter()
     settle(600)
     button = [b for b in window.stack.widget(1).findChildren(QToolButton) if b.toolTip() == "Fil"][0]
