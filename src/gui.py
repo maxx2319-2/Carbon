@@ -246,24 +246,24 @@ PANEL_HELP = {
     "balance": {
         "what": "Afstemmer en kemisk reaktion, så der er lige mange atomer af hvert grundstof på begge sider.",
         "steps": [
-            "Skriv reaktionen med -> mellem reaktanter og produkter, f.eks. H2 + O2 -> H2O.",
-            "Er det en redoxreaktion, så skriv <b>syre</b> eller <b>base</b> i det nederste felt.",
+            "Skriv reaktionen med -> mellem reaktanter og produkter, f.eks. H<sub>2</sub> + O<sub>2</sub> -> H<sub>2</sub>O.",
+            "Er det en redoxreaktion, så skriv <b>syre</b> for en sur opløsning eller <b>base</b> for en basisk opløsning i det nederste felt.",
             "Tryk <b>Beregn</b>.",
         ],
         "tip": True,
-        "example": ("Brint og ilt bliver til vand", ["H2 + O2 -> H2O", ""]),
+        "example": ("H<sub>2</sub> + O<sub>2</sub> → H<sub>2</sub>O", [r"H_2 + O_2 -> H_2O", ""]),
     },
     "analysis": {
         "what": "Finder molarmasse, empirisk formel, DBE, antal atomer og masseprocent for et molekyle.",
         "steps": [
-            "Skriv molekylformlen, f.eks. C6H12O6. Grundstoffer med to bogstaver skrives med stort og småt, f.eks. Fe og Cl.",
+            "Skriv molekylformlen, f.eks. C<sub>6</sub>H<sub>12</sub>O<sub>6</sub>. Grundstoffer med to bogstaver skrives med stort og småt, f.eks. Fe og Cl.",
             "Tryk <b>Beregn</b>.",
         ],
         "formulas": [r"\mathrm{DBE}=\dfrac{2C+2+N-H-X}{2}"],
         "note": "X er antallet af halogenatomer (F, Cl, Br, I). DBE giver kun mening for organiske molekyler.",
         "units": [("Molarmasse", "g/mol")],
         "tip": True,
-        "example": ("Glucose", ["C6H12O6"]),
+        "example": ("C<sub>6</sub>H<sub>12</sub>O<sub>6</sub>", [r"C_6H_{12}O_6"]),
     },
     "bjerrum": {
         "what": "Tegner et bjerrumdiagram, der viser hvor stor en del af syren der er på syreform ved hver pH.",
@@ -1604,6 +1604,7 @@ class DraggablePanel(QWidget):
         self.body.setMinimumHeight(self.body.sizeHint().height())
 
         content = QWidget()
+        content.setStyleSheet("background-color: transparent")
         self.content_layout = QVBoxLayout(content)
         self.content_layout.setContentsMargins(0, 0, 0, 0)
         self.content_layout.setSpacing(0)
@@ -1643,7 +1644,7 @@ class DraggablePanel(QWidget):
 
     def build_help(self):
         box = QFrame()
-        box.setStyleSheet(f"QFrame {{ background-color: {BG}; border: none; }} QLabel {{ color: {BUTTON}; font-family: 'Segoe UI'; font-size: 12px; }}")
+        box.setStyleSheet(f"QFrame {{ background-color: {SIDEBAR}; border: none; }} QLabel {{ color: {BUTTON}; font-family: 'Segoe UI'; font-size: 12px; }}")
         layout = QVBoxLayout(box)
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(4)
@@ -1952,7 +1953,9 @@ def bjerrum_panel():
             return
         result = interpreter.EV().ev(f"BjerrumDiagram({input.text()})").get(0,"")
         if isinstance(result, Figure):
-            plot_layout.addWidget(FigureCanvasQTAgg(result))
+            figure_canvas = FigureCanvasQTAgg(result)
+            figure_canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+            plot_layout.addWidget(figure_canvas)
         else:
             error = QLabel(str(result))
             error.setWordWrap(True)
