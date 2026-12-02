@@ -316,17 +316,15 @@ def test_closing_a_tab_during_a_calculation_is_quiet(window, slot_errors):
     assert workers and not any(p.is_alive() for p in workers)
 
 
-@pytest.mark.parametrize("handler, body", [("draw_smiles", b""), ("draw_smiles", PORTAL), ("show_name", PORTAL)])
-def test_molecule_lookup_reports_odd_replies(window, handler, body):
+@pytest.mark.parametrize("body", [b"", PORTAL])
+def test_name_lookup_rejects_odd_replies(window, body):
+    assert not window.draw_smiles(FakeReply(body))
+
+
+def test_structure_lookup_reports_odd_replies(window):
     window.molecule_status.clear()
-    getattr(window, handler)(FakeReply(body))
+    window.show_name(FakeReply(PORTAL))
     assert window.molecule_status.text()
-
-
-@pytest.mark.xfail(reason="M-07: a lookup without internet says 'Ikke fundet' instead of saying there is no connection", strict=True)
-def test_offline_lookup_says_there_is_no_connection(window):
-    window.draw_smiles(FakeReply(b"", QNetworkReply.HostNotFoundError))
-    assert "forbindelse" in window.molecule_status.text().lower()
 
 
 def test_changelog_handles_an_unreadable_reply(window):

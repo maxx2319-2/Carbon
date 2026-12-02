@@ -227,6 +227,29 @@ calc_button_style = f"""
         QPushButton:hover {{ background-color: {BG}; }}
     """
 
+tool_style = f"""
+            QToolButton {{ border: none; padding: 2px 6px; color: {BUTTON}; font-size: 14px; }}
+            QToolButton:hover {{ background: {BG}; border-radius: 3px; }}
+            QToolButton:checked {{ background: {SIDEBAR}; border-radius: 3px; }}
+            QToolButton:disabled {{ color: {SIDEBAR}; }}
+            QToolButton::menu-indicator {{ image: none; }}
+            QToolTip {{ background-color: {BUTTON}; color: {TEXT}; border: 1px solid {HEADER}; }}
+        """
+
+menu_style = f"""
+            QMenu {{ background-color: {BUTTON}; color: {TEXT}; border: none; }}
+            QMenu::item {{ padding: 6px 20px; }}
+            QMenu::item:selected {{ background-color: {HOVER}; }}
+        """
+
+dialog_style = f"""
+            QInputDialog {{ background-color: {BG}; }}
+            QLabel {{ color: {BUTTON}; }}
+            QLineEdit {{ background-color: {BUTTON}; color: {TEXT}; padding: 6px 10px; border: none; border-radius: 8px; selection-background-color: {BG}; selection-color: {BUTTON}; }}
+            QPushButton {{ background-color: {BUTTON}; color: {TEXT}; padding: 6px 14px; border: none; border-radius: 8px; }}
+            QPushButton:hover {{ background-color: {HOVER}; }}
+        """
+
 PANEL_HELP = {
     "unit": {
         "what": "Omregner en værdi fra én enhed til en anden.",
@@ -2654,7 +2677,7 @@ class Tutorial(QWidget):
             (kemi, lambda: [kemi.findChild(Sidebar)], "Vælg et værktøj her. Det åbner som et vindue du kan flytte rundt på.", lambda: self.open_sidebar(kemi)),
             (kemi, lambda: [kemi.panels["pH"].help_btn], "Tryk ? for at se hvordan værktøjet bruges, formlerne og et eksempel du kan prøve.", self.open_ph),
             (None, lambda: [button(4), button(5)], "Flere værktøjer til fysik og biotek, f.eks. DNA-oversættelse.", None),
-            (None, lambda: [button(2)], "Tegn molekyler og strukturformler.", None),
+            (None, lambda: [button(2)], "Tegn molekyler og strukturformler. Under Navn kan du tegne ud fra et navn eller finde navnet på din tegning.", None),
             (None, lambda: [button(6)], "Det periodiske system med data om alle grundstoffer.", None),
             (None, lambda: [main.search], "Søg efter et værktøj, f.eks. \"pH\", og tryk Enter.", None),
             (None, lambda: [main.menu_btn], "Alle sider, Indstillinger (bl.a. ordbog og pK<sub>s</sub>-tabeller) og Nyheder.", None),
@@ -2833,6 +2856,15 @@ class Tutorial(QWidget):
             self.finish()
         else:
             super().keyPressEvent(event)
+
+class NameDialog(QInputDialog):
+    submitted = Signal(str)
+
+    def accept(self):
+        name = self.textValue().strip()
+        if name and self.labelText() != "Søger…":
+            self.setLabelText("Søger…")
+            self.submitted.emit(name)
 
 class MainWindow(QMainWindow):
     def __init__(self, parent=None):
@@ -3593,19 +3625,6 @@ class MainWindow(QMainWindow):
         tools.setContentsMargins(12, 0, 0, 0)
         tools.setSpacing(2)
         js = lambda code: self.interpreter_view.page().runJavaScript(code)
-        tool_style = f"""
-            QToolButton {{ border: none; padding: 2px 6px; color: {BUTTON}; font-size: 14px; }}
-            QToolButton:hover {{ background: {BG}; border-radius: 3px; }}
-            QToolButton:checked {{ background: {SIDEBAR}; border-radius: 3px; }}
-            QToolButton:disabled {{ color: {SIDEBAR}; }}
-            QToolButton::menu-indicator {{ image: none; }}
-            QToolTip {{ background-color: {BUTTON}; color: {TEXT}; border: 1px solid {HEADER}; }}
-        """
-        menu_style = f"""
-            QMenu {{ background-color: {BUTTON}; color: {TEXT}; border: none; }}
-            QMenu::item {{ padding: 6px 20px; }}
-            QMenu::item:selected {{ background-color: {HOVER}; }}
-        """
         self.size_box = QLineEdit("18")
         self.size_box.setAlignment(Qt.AlignCenter)
         self.size_box.setFixedWidth(30)
@@ -4155,30 +4174,33 @@ class MainWindow(QMainWindow):
     def create_molecule_page(self):
         self.molecule_page = QWidget()
         layout = QVBoxLayout(self.molecule_page)
-        layout.setContentsMargins(6,6,6,6)
-        layout.setSpacing(6)
+        layout.setContentsMargins(0,0,0,0)
+        layout.setSpacing(0)
 
-        row = QHBoxLayout()
-        self.molecule_name = QLineEdit()
-        self.molecule_name.setPlaceholderText("Navn på engelsk, f.eks. acetic acid")
-        self.molecule_name.setStyleSheet(f"QLineEdit {{ background-color: {BUTTON}; color: {TEXT}; border: none; border-radius: 8px; padding: 4px 10px; }}")
-        self.molecule_name.returnPressed.connect(self.name_to_structure)
-        row.addWidget(self.molecule_name,stretch=1)
+        bar = QWidget()
+        bar.setStyleSheet(f"background-color: {SCROLL};")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(10,4,10,4)
 
-        draw_btn = QPushButton("Tegn")
-        draw_btn.setStyleSheet(calc_button_style)
-        draw_btn.clicked.connect(self.name_to_structure)
-        row.addWidget(draw_btn)
-
-        name_btn = QPushButton("Find navn")
-        name_btn.setStyleSheet(calc_button_style)
-        name_btn.clicked.connect(self.structure_to_name)
+        name_btn = QToolButton()
+        name_btn.setText("Navn")
+        name_btn.setToolTip("Navn")
+        name_btn.setFocusPolicy(Qt.NoFocus)
+        name_btn.setPopupMode(QToolButton.InstantPopup)
+        name_menu = QMenu(name_btn)
+        name_menu.setStyleSheet(menu_style)
+        name_menu.addAction("Tegn ud fra navn…", self.name_to_structure)
+        name_menu.addAction("Find navn", self.structure_to_name)
+        name_btn.setMenu(name_menu)
+        name_btn.setStyleSheet(tool_style)
         row.addWidget(name_btn)
 
         self.molecule_status = QLabel()
         self.molecule_status.setStyleSheet(f"color: {BUTTON};")
+        self.molecule_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         row.addWidget(self.molecule_status)
-        layout.addLayout(row)
+        row.addStretch()
+        layout.addWidget(bar)
 
         self.molecule_view = QWebEngineView()
         self.molecule_view.page().setBackgroundColor(QColor(BG))
@@ -4288,13 +4310,7 @@ class MainWindow(QMainWindow):
         dialog.setLabelText("Navn på forsiden (valgfrit):")
         dialog.setTextValue(_settings.value("pdf_creator", ""))
         dialog.setCancelButtonText("Annuller")
-        dialog.setStyleSheet(f"""
-            QInputDialog {{ background-color: {BG}; }}
-            QLabel {{ color: {BUTTON}; }}
-            QLineEdit {{ background-color: {BUTTON}; color: {TEXT}; padding: 6px 10px; border: none; border-radius: 8px; selection-background-color: {BG}; selection-color: {BUTTON}; }}
-            QPushButton {{ background-color: {BUTTON}; color: {TEXT}; padding: 6px 14px; border: none; border-radius: 8px; }}
-            QPushButton:hover {{ background-color: {HOVER}; }}
-        """)
+        dialog.setStyleSheet(dialog_style)
         point_cursor(dialog)
         if not dialog.exec(): return
         creator = dialog.textValue()
@@ -4325,22 +4341,37 @@ class MainWindow(QMainWindow):
         self.slide_to(self.molecule_page)
 
     def name_to_structure(self):
-        name = self.molecule_name.text().strip()
-        if not name:
-            return
-        self.molecule_status.clear()
+        dialog = NameDialog(self)
+        dialog.setWindowTitle("Tegn ud fra navn")
+        dialog.setLabelText("Navn på engelsk, f.eks. acetic acid:")
+        dialog.setCancelButtonText("Annuller")
+        dialog.setStyleSheet(dialog_style)
+        dialog.submitted.connect(lambda name: self.look_up_name(name, dialog))
+        point_cursor(dialog)
+        dialog.exec()
+
+    def look_up_name(self, name, dialog):
         request = QNetworkRequest(QUrl(f"{PUBCHEM_URL}/name/property/SMILES/TXT"))
         request.setHeader(QNetworkRequest.ContentTypeHeader, "application/x-www-form-urlencoded")
         reply = self.network.post(request, b"name=" + bytes(QUrl.toPercentEncoding(name)))
-        reply.finished.connect(lambda: self.draw_smiles(reply))
+        dialog.rejected.connect(reply.abort)
+
+        def finished():
+            if self.draw_smiles(reply):
+                dialog.done(QDialog.Accepted)
+            else:
+                dialog.setLabelText("Ikke fundet. Prøv et andet navn på engelsk:")
+
+        reply.finished.connect(finished)
 
     def draw_smiles(self, reply):
         lines = bytes(reply.readAll()).decode("utf-8", "replace").splitlines()
-        if reply.error() == QNetworkReply.NoError and lines and "<" not in lines[0]:
+        found = reply.error() == QNetworkReply.NoError and bool(lines) and "<" not in lines[0]
+        if found:
+            self.molecule_status.clear()
             self.molecule_view.page().runJavaScript(f'ketcher.setMolecule({json.dumps(lines[0])})')
-        else:
-            self.molecule_status.setText("Ikke fundet")
         reply.deleteLater()
+        return found
 
     def structure_to_name(self):
         self.molecule_status.clear()
@@ -4370,10 +4401,7 @@ class MainWindow(QMainWindow):
                 name = json.loads(bytes(reply.readAll()))["PropertyTable"]["Properties"][0].get("Title")
             except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                 pass
-        if name:
-            self.molecule_name.setText(name)
-        else:
-            self.molecule_status.setText("Ikke fundet")
+        self.molecule_status.setText(name or "Ikke fundet")
         reply.deleteLater()
 
     def open_kemi(self):
