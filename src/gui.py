@@ -69,6 +69,9 @@ from PySide6.QtCore import (
     QPropertyAnimation,
     QEasingCurve,
     QPoint,
+    QPointF,
+    QRect,
+    QAbstractAnimation,
     QParallelAnimationGroup,
     QEvent,
     QTimer,
@@ -89,6 +92,8 @@ from PySide6.QtGui import (
     QTextCursor,
     QDrag,
     QPainter,
+    QPainterPath,
+    QPolygonF,
     QBrush,
     QPen,
     QPalette,
@@ -2624,9 +2629,215 @@ class PanelPage(QWidget):
             painter.end()
         return super().eventFilter(obj, event)
 
+class Tutorial(QWidget):
+    def __init__(self, main):
+        super().__init__(main)
+        self.main = main
+        self.index = -1
+        self.hole = None
+        self.arrow = None
+        self.undo = None
+        self.start_page = None
+        self.setAttribute(Qt.WA_NoMousePropagation)
+        self.hide()
+
+        regneark = main.stack.widget(1)
+        kemi = main.kemi_page
+        button = main.page_buttons.button
+        self.steps = [
+            (regneark, lambda: [button(1)], "Her regner du i et ark, laver opgaver, afleveringen og eksamener. Alt sammen ved brug af formler, enheder og variabler.", None),
+            (regneark, lambda: [main.line_type], "Vælg om linjen er matematik, tekst eller en formel der ikke regnes. Genvej: Ctrl+1, 2 og 3.", None),
+            (regneark, lambda: [regneark.findChild(Sidebar)], "Indsæt definitioner, udtryk, konstanter, calculus, græske bogstaver og vektorer med et klik.", lambda: self.open_sidebar(regneark)),
+            (regneark, lambda: [main.interpreter_tabs], "Hav flere regneark åbne i faner, og navngiv dem. Ctrl+T åbner en ny.", None),
+            (regneark, lambda: [b for b in regneark.findChildren(QToolButton) if b.text() in ("Indsæt", "Fil")], "Indsæt sektioner og billeder. Under Fil kan du åbne, gemme og eksportere som PDF.", None),
+            (kemi, lambda: [button(3)], "Små beregnere til kemi.", None),
+            (kemi, lambda: [kemi.findChild(Sidebar)], "Vælg et værktøj her. Det åbner som et vindue du kan flytte rundt på.", lambda: self.open_sidebar(kemi)),
+            (kemi, lambda: [kemi.panels["pH"].help_btn], "Tryk ? for at se hvordan værktøjet bruges, formlerne og et eksempel du kan prøve.", self.open_ph),
+            (None, lambda: [button(4), button(5)], "Flere værktøjer til fysik og biotek, f.eks. DNA-oversættelse.", None),
+            (None, lambda: [button(2)], "Tegn molekyler og strukturformler.", None),
+            (None, lambda: [button(6)], "Det periodiske system med data om alle grundstoffer.", None),
+            (None, lambda: [main.search], "Søg efter et værktøj, f.eks. \"pH\", og tryk Enter.", None),
+            (None, lambda: [main.menu_btn], "Alle sider, Indstillinger (bl.a. ordbog og pK<sub>s</sub>-tabeller) og Nyheder.", None),
+            (None, lambda: [b for b in main.drawer.findChildren(QPushButton) if b.text() == "Hjælp"], "Her kan du altid se rundvisningen igen.", self.open_drawer),
+        ]
+
+        self.bubble = QFrame(self)
+        self.bubble.setObjectName("bubble")
+        self.bubble.setFixedWidth(300)
+        self.bubble.setStyleSheet(f"QFrame#bubble {{ background-color: {SIDEBAR}; border-radius: 8px; }} QLabel {{ color: {BUTTON}; background: transparent; font-family: 'Segoe UI'; font-size: 13px; }}")
+        layout = QVBoxLayout(self.bubble)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+        self.text = QLabel()
+        self.text.setWordWrap(True)
+        self.text.setTextFormat(Qt.RichText)
+        layout.addWidget(self.text)
+        row = QHBoxLayout()
+        self.counter = QLabel()
+        self.counter.setStyleSheet(f"color: {HOVER}; font-size: 11px;")
+        row.addWidget(self.counter)
+        row.addStretch()
+        self.skip_btn = QPushButton("Spring over")
+        self.back_btn = QPushButton("Tilbage")
+        self.next_btn = QPushButton()
+        for btn, action in ((self.skip_btn, self.finish), (self.back_btn, lambda: self.show_step(self.index - 1)), (self.next_btn, self.advance)):
+            btn.setStyleSheet(calc_button_style)
+            btn.setFocusPolicy(Qt.NoFocus)
+            btn.clicked.connect(action)
+            row.addWidget(btn)
+        layout.addLayout(row)
+
+    def open_sidebar(self, page):
+        sidebar = page.findChild(Sidebar)
+        collapsed = sidebar.handle.isChecked()
+        sidebar.handle.setChecked(False)
+        return lambda: sidebar.handle.setChecked(collapsed)
+
+    def open_ph(self):
+        page = self.main.kemi_page
+        was_open = "pH" in page.panels and not page.panels["pH"].isHidden()
+        page.show_panel("pH")
+        return None if was_open else page.panels["pH"].hide
+
+    def open_drawer(self):
+        if not self.main.drawer_open:
+            self.main.toggle_drawer()
+        return lambda: self.main.drawer_open and self.main.toggle_drawer()
+
+    def start(self):
+        self.start_page = self.main.stack.currentWidget()
+        self.setGeometry(self.main.rect())
+        self.show()
+        self.raise_()
+        self.show_step(-1)
+
+    def restore(self):
+        if self.undo:
+            self.undo()
+        self.undo = None
+
+    def show_step(self, index):
+        self.restore()
+        self.index = index
+        self.bubble.hide()
+        if index < 0:
+            self.text.setText("<b>Velkommen til Carbon.</b><br>Vil du have en hurtig rundvisning?")
+        else:
+            page, _, text, enter = self.steps[index]
+            if page is not None:
+                self.main.slide_to(page)
+            if enter:
+                self.undo = enter()
+            self.text.setText(text)
+        self.counter.setText(f"{index + 1}/{len(self.steps)}" if index >= 0 else "")
+        self.back_btn.setVisible(index > 0)
+        self.next_btn.setText("Start rundvisning" if index < 0 else "Færdig" if index == len(self.steps) - 1 else "Næste")
+        self.wait()
+
+    def advance(self):
+        if self.index == len(self.steps) - 1:
+            self.finish()
+        else:
+            self.show_step(self.index + 1)
+
+    def finish(self):
+        self.restore()
+        self.hide()
+        self.main.slide_to(self.start_page)
+
+    def wait(self):
+        if self.isHidden():
+            return
+        animations = [self.main.slide_anim, self.main.drawer_anim] + [s.anim for s in self.main.findChildren(Sidebar)]
+        if any(a.state() == QAbstractAnimation.Running for a in animations):
+            QTimer.singleShot(30, self.wait)
+            return
+        self.place()
+        self.bubble.show()
+
+    def place(self):
+        self.hole = None
+        self.arrow = None
+        if self.index >= 0:
+            self.hole = QRect()
+            for widget in self.steps[self.index][1]():
+                self.hole = self.hole.united(QRect(widget.mapTo(self.main, QPoint(0, 0)), widget.size()))
+            self.hole = self.hole.adjusted(-6, -6, 6, 6).intersected(self.rect())
+        self.bubble.adjustSize()
+        size = self.bubble.size()
+        area = self.rect().adjusted(10, 10, -10, -10)
+        spot = QRect(QPoint(0, 0), size)
+        spot.moveCenter(area.center())
+        if self.hole:
+            h, gap = self.hole, 16
+            options = {
+                "below": QPoint(h.center().x() - size.width() // 2, h.bottom() + gap),
+                "above": QPoint(h.center().x() - size.width() // 2, h.top() - gap - size.height()),
+                "right": QPoint(h.right() + gap, h.center().y() - size.height() // 2),
+                "left": QPoint(h.left() - gap - size.width(), h.center().y() - size.height() // 2),
+            }
+            for side, corner in options.items():
+                rect = QRect(corner, size)
+                if side in ("below", "above"):
+                    rect.moveLeft(max(area.left(), min(rect.left(), area.right() - size.width())))
+                else:
+                    rect.moveTop(max(area.top(), min(rect.top(), area.bottom() - size.height())))
+                if not area.contains(rect):
+                    continue
+                spot, b = rect, QRectF(rect)
+                if side in ("below", "above"):
+                    x = max(b.left() + 18, min(h.center().x(), b.right() - 18))
+                    y = b.top() if side == "below" else b.bottom()
+                    d = -10 if side == "below" else 10
+                    self.arrow = QPolygonF([QPointF(x - 9, y), QPointF(x, y + d), QPointF(x + 9, y)])
+                else:
+                    y = max(b.top() + 18, min(h.center().y(), b.bottom() - 18))
+                    x = b.left() if side == "right" else b.right()
+                    d = -10 if side == "right" else 10
+                    self.arrow = QPolygonF([QPointF(x, y - 9), QPointF(x + d, y), QPointF(x, y + 9)])
+                break
+        self.bubble.move(spot.topLeft())
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        shade = QPainterPath()
+        shade.addRect(QRectF(self.rect()))
+        if self.hole:
+            hole = QPainterPath()
+            hole.addRoundedRect(QRectF(self.hole), 8, 8)
+            shade = shade.subtracted(hole)
+        painter.fillPath(shade, QColor(0, 0, 0, 150))
+        if self.hole:
+            painter.setPen(QPen(QColor(BUTTON), 2))
+            painter.drawRoundedRect(QRectF(self.hole).adjusted(1, 1, -1, -1), 8, 8)
+        if self.arrow:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(SIDEBAR))
+            painter.drawPolygon(self.arrow)
+        painter.end()
+
+    def resizeEvent(self, event):
+        if not self.bubble.isHidden():
+            self.place()
+
+    def showEvent(self, event):
+        self.grabKeyboard()
+
+    def hideEvent(self, event):
+        self.releaseKeyboard()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.finish()
+        else:
+            super().keyPressEvent(event)
+
 class MainWindow(QMainWindow):
     def __init__(self, parent=None):
         super().__init__(parent)
+        first_run = not _settings.allKeys()
 
         load_dict_from_settings("pKa_values", pKa_values)
         load_dict_from_settings("pKb_values", pKb_values)
@@ -2695,7 +2906,11 @@ class MainWindow(QMainWindow):
         self.version_label.setAttribute(Qt.WA_TransparentForMouseEvents)
 
         self.create_changelog()
-        if _settings.value("changelog_seen") != version:
+        self.tutorial = Tutorial(self)
+        if first_run:
+            _settings.setValue("changelog_seen", version)
+            self.tutorial.start()
+        elif _settings.value("changelog_seen") != version:
             self.open_changelog(quiet=True)
 
         point_cursor(self)
@@ -2814,6 +3029,7 @@ class MainWindow(QMainWindow):
             ("Periodisk system", self.open_periodic, None),
             ("Indstillinger", self.open_settings, None),
             ("Nyheder", self.open_changelog, None),
+            ("Hjælp", lambda: self.tutorial.start(), None),
             ("Afslut", self.close_app, None),
         ]
 
@@ -2955,6 +3171,8 @@ class MainWindow(QMainWindow):
             self.drawer.move(self.width() - w, top)
         if hasattr(self, "changelog"):
             self.changelog.setGeometry(self.rect())
+        if hasattr(self, "tutorial"):
+            self.tutorial.setGeometry(self.rect())
 
 
     def create_header(self):
@@ -3103,9 +3321,8 @@ class MainWindow(QMainWindow):
         self.search.returnPressed.connect(self.run_search)
         layout.addWidget(self.search)
 
-        layout.addWidget(
-            make_button("Burger_Menu.svg", "", self.toggle_drawer)
-        )
+        self.menu_btn = make_button("Burger_Menu.svg", "", self.toggle_drawer)
+        layout.addWidget(self.menu_btn)
 
         self.toolbar.addWidget(container)
         container.installEventFilter(self)
