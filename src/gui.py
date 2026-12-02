@@ -10,6 +10,8 @@ import chem
 import biotek
 import io
 import base64
+import matplotlib
+from matplotlib import font_manager
 from matplotlib.figure import Figure
 import utils
 import ctypes
@@ -117,6 +119,9 @@ from path import resource_path
 os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
 os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--log-level=3 --renderer-process-limit=4"
+
+for path in font_manager.findSystemFonts(os.path.join(matplotlib.get_data_path(), "fonts", "ttf")):
+    font_manager.fontManager.addfont(path)
 
 version = "Bv 2.0"
 
@@ -236,7 +241,7 @@ PANEL_HELP = {
             "Tryk <b>Beregn</b>.",
         ],
         "formulas": [
-            r"[\mathrm{H_3O^+}]=\dfrac{-K_s+\sqrt{K_s^2+4K_s\cdot c}}{2}",
+            r"[\mathrm{H_3O^+}]=\dfrac{2c}{1+\sqrt{1+\dfrac{4c}{K_s}}}",
             r"\mathrm{pH}=-\log\,[\mathrm{H_3O^+}]",
         ],
         "note": "For en base bruges pK<sub>b</sub>, og formlen giver [OH<sup>−</sup>] og pOH. Navnene på syrer og baser kan ses under Indstillinger.",
