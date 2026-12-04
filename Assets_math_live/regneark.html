@@ -200,7 +200,7 @@
 
     // remove the colours and bold that highlight() adds, keeping everything inside them
     function strip(latex) {
-        for (const [cmd, args] of [["\\textcolor", 2], ["\\colorbox", 2], ["\\mathbf", 1], ["\\bm", 1]]) {
+        for (const [cmd, args] of [["\\textcolor", 2], ["\\colorbox", 2], ["\\mathbf", 1], ["\\bm", 1],["\\mathrm", 1]]) {
             let i;
             while ((i = latex.indexOf(cmd + "{")) !== -1) {
                 let j = i + cmd.length;

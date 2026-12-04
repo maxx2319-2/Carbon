@@ -215,7 +215,7 @@ class EV:
             "Løs" : "Løs(ligning, evt Interval = (start, slut))",
             "Plot" : "Plot(function 1,function 2,...,Interval = (x start , x slut) )",
             "NumeriskLøs" : "NumeriskLøs(function, variabel, evt gæt)",
-            "SystemLøs" : "SystemLøs(ligning 1,ligning 2,ligning... , Variabler = {x, y, ...}, evt StartGæt = {1, 1, ...}, evt Interval = (start, slut))",
+            "SystemLøs" : "SystemLøs(ligning 1,ligning 2,ligning... , Variabler = (x, y, ...), evt StartGæt = (1, 1, ...), evt Interval = (start, slut))",
             "Simplificer" : "Simplificer(x)",
             "Regression" : "Regression(funktion af x, {x værdier}, {y værdier})",
             "LinReg" : "LinReg({x værdier}, {y værdier})",
@@ -247,7 +247,7 @@ class EV:
             "Løs": "Løs(ligning, Interval = (start, slut))\nLøser en ligning. Kan ikke tage imod enheder. Interval er valgfrit og finder alle løsninger i intervallet numerisk.\nEks: Løs(x^2 = 4) ",
             "Plot": "Plot(funktion 1, funktion 2, ..., Interval = (x start, x slut))\nTegner en eller flere funktioner. Interval er valgfrit.\nEks: PlotFunktion(x^2, Sin(x), Interval=(-5,5)) ",
             "NumeriskLøs": "NumeriskLøs(funktion, Variabel = x, StartGæt = 1)\nLøser en ligning numerisk ud fra et startgæt. StartGæt er valgfrit.\nEks: NumeriskLøs(Cos(x) = x, Variabel = x, StartGæt = 10) ",
-            "SystemLøs": "SystemLøs(ligning 1, ligning 2, ..., Variabler = {x, y, ...}, StartGæt = {1, 1, ...}, Interval = (start, slut))\nLøser et ligningssystem med flere ubekendte. StartGæt er valgfrit og bruges, når systemet skal løses numerisk. Interval er valgfrit og finder alle løsninger, hvor den første variabel ligger i intervallet.\nEks: SystemLøs(x + y = 10, x - y = 2, Variabler = {x, y}) ",
+            "SystemLøs": "SystemLøs(ligning 1, ligning 2, ..., Variabler = (x, y, ...), StartGæt = (1, 1, ...), Interval = (start, slut))\nLøser et ligningssystem med flere ubekendte. StartGæt er valgfrit og bruges, når systemet skal løses numerisk. Interval er valgfrit og finder alle løsninger, hvor den første variabel ligger i intervallet.\nEks: SystemLøs(x + y = 10, x - y = 2, Variabler = (x, y)) ",
             "Simplificer": "Simplificer(udtryk)\nUdregner et udtryk med kvadratrødder, brøker osv. til et decimaltal.\nEks: Simplificer(sqrt(12) + sqrt(27)) ",
             "Regression": "Regression(funktion af x, {x1, x2, ...}, {y1, y2, ...})\nFinder de ukendte konstanter i funktionen, så den passer bedst til datapunkterne. Viser grafen med forskrift, R^2 og RMSE.\nEks: Regression(ax^2 + b, {0, 1, 2, 3}, {1, 2, 5, 10}) ",
             "LinReg": "LinReg({x1, x2, ...}, {y1, y2, ...})\nLineær regression. Finder a og b i f(x) = ax + b. Viser grafen med forskrift, R^2 og RMSE.\nEks: LinReg({1, 2, 3, 4}, {3, 5, 7, 9}) ",
@@ -479,9 +479,9 @@ class EV:
 
                                 elif "StartGæt" in part:
                                     _,g = part.split("=")
-                                    if "{" not in g or "}" not in g:
+                                    if "(" not in g or ")" not in g:
                                         raise ValueError(self.error_text["SystemLøs"])
-                                    guess = [float(n) for n in g.strip().strip("{").strip("}").split(",")]
+                                    guess = [float(n) for n in g.strip().strip("(").strip(")").split(",")]
 
                                 elif "Interval" in part:
                                     interval = self.parse_interval(part, "SystemLøs")
@@ -1003,6 +1003,12 @@ class EV:
                                 raise ValueError("Variabel er defineret forkert")
                             if fm := re.fullmatch(r"([^\W\d]\w*)\(([^()]*)\)", a):
                                 args = [sympy.Symbol(v.strip()) for v in fm[2].split(",")]
+                                saved = self.variables
+                                self.variables = {k: v for k, v in saved.items() if k not in {str(s) for s in args}}
+                                self._invalidate_pattern()
+                                b = self.prep_ev(b)
+                                self.variables = saved
+                                self._invalidate_pattern()
                                 expr = safe_parse(b, {**SYMPY_FUNCTIONS, "π": sympy.pi, **{str(s): s for s in args}})
                                 self.custom_exprs[fm[1]] = sympy.Lambda(tuple(args), expr)
                                 self.custom_funcsions[fm[1]] = lambda *vals, names=[str(s) for s in args], body=b: parser.evaluate(body, self.custom_funcsions, dict(zip(names, vals)))

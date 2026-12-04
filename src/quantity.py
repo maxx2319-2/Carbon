@@ -130,7 +130,7 @@ class quantity:
     def create_quantity(value, unit):
         current_units = {}
         flip = 1
-        for op, u, exp in re.findall(r"(/?)([^\W\d]+)(?:\^(-?[\d.]+))?", unit):
+        for op, u, exp in re.findall(r"(/?)([^\W\d]+)(?:\^?(-?[\d.]+))?", unit):
             if op:
                 flip = -1
             current_units[u] = current_units.get(u, 0) + float(exp or 1) * flip
