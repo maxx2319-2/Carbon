@@ -2672,7 +2672,7 @@ class Tutorial(QWidget):
             (regneark, lambda: [main.line_type], "Vælg om linjen er matematik, tekst eller en formel der ikke regnes. Genvej: Ctrl+1, 2 og 3.", None),
             (regneark, lambda: [regneark.findChild(Sidebar)], "Indsæt definitioner, udtryk, konstanter, calculus, græske bogstaver og vektorer med et klik.", lambda: self.open_sidebar(regneark)),
             (regneark, lambda: [main.interpreter_tabs], "Hav flere regneark åbne i faner, og navngiv dem. Ctrl+T åbner en ny.", None),
-            (regneark, lambda: [b for b in regneark.findChildren(QToolButton) if b.text() in ("Indsæt", "Fil")], "Indsæt sektioner og billeder. Under Fil kan du åbne, gemme og eksportere som PDF.", None),
+            (regneark, lambda: [b for b in regneark.findChildren(QToolButton) if b.text() in ("Indsæt", "Fil")], "Indsæt sektioner, billeder og sideskift. Under Fil kan du åbne, gemme og eksportere som PDF.", None),
             (kemi, lambda: [button(3)], "Små beregnere til kemi.", None),
             (kemi, lambda: [kemi.findChild(Sidebar)], "Vælg et værktøj her. Det åbner som et vindue du kan flytte rundt på.", lambda: self.open_sidebar(kemi)),
             (kemi, lambda: [kemi.panels["pH"].help_btn], "Tryk ? for at se hvordan værktøjet bruges, formlerne og et eksempel du kan prøve.", self.open_ph),
@@ -3518,7 +3518,7 @@ class MainWindow(QMainWindow):
     def create_interpreter_page(self):
         page = QWidget()
         page.setStyleSheet(f"background-color: {BG};")
-        layout = QHBoxLayout(page)
+        layout = QGridLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
@@ -3528,7 +3528,7 @@ class MainWindow(QMainWindow):
 
         self.definition_list = DefinitionList()
         self.definition_list.bridge.inserted.connect(insert)
-        layout.addWidget(Sidebar([
+        sidebar = Sidebar([
             ("Definitioner", self.definition_list),
             ("Udtryk", symbol_grid([
                 ("a+b", r"#?+#?"),
@@ -3590,7 +3590,8 @@ class MainWindow(QMainWindow):
                 ("Tvaervektor.svg",r"\overset{\text{\^{}}}{\overrightarrow{#?}}"),
                 ("a\u20D7<sub>b\u20D7</sub>",r"{\overrightarrow{#?}}_{\overrightarrow{#?}}"),
             ],insert,3)),
-        ]))
+        ])
+        layout.addWidget(sidebar, 0, 0, 3, 1)
 
         bar = QWidget()
         bar.setStyleSheet(f"background-color: {SCROLL};")
@@ -3705,6 +3706,7 @@ class MainWindow(QMainWindow):
         add_section = lambda: (self.interpreter_view.page().runJavaScript("addSection()"), self.interpreter_view.setFocus())
         insert_menu.addAction("Sektion", add_section)
         insert_menu.addAction("Billede", self.insert_picture)
+        insert_menu.addAction("Sideskift", lambda: (self.interpreter_view.page().runJavaScript("addPageBreak()"), self.interpreter_view.setFocus()))
         insert_btn.setMenu(insert_menu)
         insert_btn.setStyleSheet(tool_style)
         bar_layout.addWidget(insert_btn)
@@ -3746,8 +3748,8 @@ class MainWindow(QMainWindow):
         self.interpreter_tabs.setDrawBase(False)
         self.interpreter_tabs.setFocusPolicy(Qt.NoFocus)
         self.interpreter_tabs.setStyleSheet(f"""
-            QTabBar::tab {{ background: {SIDEBAR}; border-top-left-radius: 6px; border-top-right-radius: 6px; padding: 0 0 5px 0; margin: 5px 2px 0 0; }}
-            QTabBar::tab:selected {{ background: {BG}; margin-top: 0; padding-top: 5px; }}
+            QTabBar::tab {{ background: transparent; border-bottom: 2px solid transparent; padding: 3px 0; margin-right: 2px; }}
+            QTabBar::tab:selected {{ border-bottom: 2px solid {BUTTON}; }}
         """)
         self.interpreter_tabs.currentChanged.connect(self.show_interpreter_tab)
         self.interpreter_tabs.tabBarDoubleClicked.connect(self.rename_tab)
@@ -3774,12 +3776,13 @@ class MainWindow(QMainWindow):
 
         self.interpreter_stack = QStackedWidget()
 
-        column = QVBoxLayout()
-        column.setSpacing(0)
-        column.addWidget(bar)
-        column.addWidget(tab_strip)
-        column.addWidget(self.interpreter_stack, stretch=1)
-        layout.addLayout(column, stretch=1)
+        self.interpreter_stack.setContentsMargins(sidebar.handle.width(), 0, 0, 0)
+        layout.addWidget(bar, 0, 1)
+        layout.addWidget(tab_strip, 1, 1)
+        layout.addWidget(self.interpreter_stack, 2, 0, 1, 2)
+        layout.setRowStretch(2, 1)
+        layout.setColumnStretch(1, 1)
+        sidebar.raise_()
 
         self.new_interpreter_tab()
         self.stack.addWidget(page)
@@ -3791,7 +3794,7 @@ class MainWindow(QMainWindow):
     def new_interpreter_tab(self):
         name = self.new_file_name()
         view = QWebEngineView()
-        view.page().setBackgroundColor(QColor(BG))
+        view.page().setBackgroundColor(QColor(SCROLL))
         channel = QWebChannel(view.page())
         bridge = _InterpreterBridge(view)
         bridge.modeChanged.connect(lambda mode: self.show_line_mode(mode) if view is self.interpreter_view else None)
@@ -3825,10 +3828,10 @@ class MainWindow(QMainWindow):
     def set_tab_name(self, view, name):
         pill = QLineEdit(name)
         pill.setAlignment(Qt.AlignCenter)
-        pill.setFixedHeight(14)
+        pill.setFixedHeight(18)
         pill.setFocusPolicy(Qt.NoFocus)
         pill.setAttribute(Qt.WA_TransparentForMouseEvents)
-        pill.setStyleSheet(f"background: {BUTTON}; color: {TEXT}; border: none; border-radius: 7px; font-size: 9px; padding: 0 8px;")
+        pill.setStyleSheet(f"background: transparent; color: {BUTTON}; border: none; font-size: 12px; padding: 0 8px;")
         self.fit_pill(pill)
         pill.textEdited.connect(lambda: self.resize_tab(pill))
         pill.editingFinished.connect(lambda: self.finish_rename(pill))
@@ -3843,7 +3846,7 @@ class MainWindow(QMainWindow):
         close.setFocusPolicy(Qt.NoFocus)
         close.setStyleSheet(f"""
             QToolButton {{ background: transparent; border: none; padding: 3px; }}
-            QToolButton:hover {{ background: {SCROLL}; border-radius: 3px; }}
+            QToolButton:hover {{ background: {BG}; border-radius: 3px; }}
         """)
         close.clicked.connect(lambda: self.close_interpreter_tab(self.interpreter_stack.indexOf(view)))
 
@@ -3961,10 +3964,6 @@ class MainWindow(QMainWindow):
         self.interpreter_stack.setCurrentIndex(index)
         self.focus_interpreter()
         self.definition_list.set_definitions(getattr(self.interpreter_view, "definitions", "[]"))
-        for i in range(self.interpreter_tabs.count()):
-            tab = self.interpreter_tabs.tabButton(i, QTabBar.LeftSide)
-            if tab:
-                tab.layout().setContentsMargins(6, 0 if i == index else 4, 0, 0)
         if getattr(self.interpreter_view, "loaded", False):
             self.interpreter_view.page().runJavaScript("modeOf(lastField ?? first)", 0, lambda mode: self.show_line_mode(mode) if mode else None)
             self.interpreter_view.page().runJavaScript("JSON.stringify([undoStack.length > 0, redoStack.length > 0])", 0, lambda h: self.update_history_buttons(*(json.loads(h) if h else (False, False))))
@@ -4321,7 +4320,7 @@ class MainWindow(QMainWindow):
         view = self.interpreter_view
         
         def write(data):
-            view.page().setBackgroundColor(QColor(BG))
+            view.page().setBackgroundColor(QColor(SCROLL))
             view.page().runJavaScript("refold()")
             try:
                 if data.isEmpty():
