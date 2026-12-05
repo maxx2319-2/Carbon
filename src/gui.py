@@ -54,6 +54,8 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QTabBar,
     QInputDialog,
+    QStyle,
+    QStyleOptionMenuItem,
 )
 from PySide6.QtCore import (
     Qt,
@@ -166,6 +168,7 @@ BUTTON = "#ffffff"
 HOVER = "#cccccc"
 TEXT = "#000000"
 SCROLL = "#323232"
+SHORTCUT = "#808080"
 
 LINE_HEIGHT = 36
 BOX_HEIGHT = 120
@@ -241,6 +244,29 @@ menu_style = f"""
             QMenu::item {{ padding: 6px 20px; }}
             QMenu::item:selected {{ background-color: {HOVER}; }}
         """
+
+
+def shortcut_tip(text, keys):
+    return f"{text} <span style='color: {SHORTCUT}'>{keys}</span>"
+
+
+class ShortcutMenu(QMenu):
+    def add(self, text, slot, keys):
+        action = self.addAction(text, slot)
+        action.setShortcut(keys)
+        action.setShortcutContext(Qt.WidgetShortcut)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        for action in self.actions():
+            option = QStyleOptionMenuItem()
+            self.initStyleOption(option, action)
+            option.rect = self.actionGeometry(action)
+            option.text, _, keys = option.text.partition("\t")
+            self.style().drawControl(QStyle.CE_MenuItem, option, painter, self)
+            painter.setPen(QColor(SHORTCUT))
+            painter.drawText(option.rect.adjusted(0, 0, -20, 0), Qt.AlignRight | Qt.AlignVCenter, keys)
+
 
 dialog_style = f"""
             QInputDialog {{ background-color: {BG}; }}
@@ -2677,7 +2703,7 @@ class Tutorial(QWidget):
             (kemi, lambda: [kemi.findChild(Sidebar)], "Vælg et værktøj her. Det åbner som et vindue du kan flytte rundt på.", lambda: self.open_sidebar(kemi)),
             (kemi, lambda: [kemi.panels["pH"].help_btn], "Tryk ? for at se hvordan værktøjet bruges, formlerne og et eksempel du kan prøve.", self.open_ph),
             (None, lambda: [button(4), button(5)], "Flere værktøjer til fysik og biotek, f.eks. DNA-oversættelse.", None),
-            (None, lambda: [button(2)], "Tegn molekyler og strukturformler. Under Navn kan du tegne ud fra et navn eller finde navnet på din tegning.", None),
+            (None, lambda: [button(2)], "Tegn molekyler og strukturformler.", None),
             (None, lambda: [button(6)], "Det periodiske system med data om alle grundstoffer.", None),
             (None, lambda: [main.search], "Søg efter et værktøj, f.eks. \"pH\", og tryk Enter.", None),
             (None, lambda: [main.menu_btn], "Alle sider, Indstillinger (bl.a. ordbog og pK<sub>s</sub>-tabeller) og Nyheder.", None),
@@ -3598,14 +3624,14 @@ class MainWindow(QMainWindow):
         bar_layout.setContentsMargins(10,4,10,4)
 
         self.line_type = SegmentedControl([
-            ("Mat", "math", "Ctrl+1"),
-            ("Tekst", "text", "Ctrl+2"),
-            ("Formel", "formula", "Regnes ikke Ctrl+3"),
+            ("Mat", "math", shortcut_tip("Mat", "Ctrl+1")),
+            ("Tekst", "text", shortcut_tip("Tekst", "Ctrl+2")),
+            ("Formel", "formula", shortcut_tip("Regnes ikke", "Ctrl+3")),
         ])
         self.line_type.changed.connect(lambda mode: self.interpreter_view.page().runJavaScript(f"setMode({json.dumps(mode)})"))
         self.undo_btn = QToolButton()
         self.redo_btn = QToolButton()
-        for btn, mirror, tip, js in ((self.undo_btn, False, "Fortryd (Ctrl+Z)", "undo()"), (self.redo_btn, True, "Gentag (Ctrl+Y)", "redo()")):
+        for btn, mirror, tip, js in ((self.undo_btn, False, shortcut_tip("Fortryd", "Ctrl+Z"), "undo()"), (self.redo_btn, True, shortcut_tip("Gentag", "Ctrl+Y"), "redo()")):
             btn.setIcon(nav_icon(mirror))
             btn.setIconSize(QSize(14, 14))
             btn.setToolTip(tip)
@@ -3674,10 +3700,10 @@ class MainWindow(QMainWindow):
         tool("−", "Mindre tekst").clicked.connect(lambda: set_size(int(self.size_box.text() or 18) - 1))
         tools.addWidget(self.size_box)
         tool("+", "Større tekst").clicked.connect(lambda: set_size(int(self.size_box.text() or 18) + 1))
-        self.bold_btn = tool("B", "Fed (Ctrl+B)", "font-weight: bold;")
+        self.bold_btn = tool("B", shortcut_tip("Fed", "Ctrl+B"), "font-weight: bold;")
         self.bold_btn.setCheckable(True)
         self.bold_btn.clicked.connect(lambda: js("format({fontSeries: 'b'}, 'toggle')"))
-        self.italic_btn = tool("I", "Kursiv (Ctrl+I)", "font-style: italic;")
+        self.italic_btn = tool("I", shortcut_tip("Kursiv", "Ctrl+I"), "font-style: italic;")
         self.italic_btn.setCheckable(True)
         self.italic_btn.clicked.connect(lambda: js("format({fontShape: 'it'}, 'toggle')"))
         def icon_tool(name, tip):
@@ -3700,10 +3726,10 @@ class MainWindow(QMainWindow):
         insert_btn.setToolTip("Indsæt")
         insert_btn.setFocusPolicy(Qt.NoFocus)
         insert_btn.setPopupMode(QToolButton.InstantPopup)
-        insert_menu = QMenu(insert_btn)
+        insert_menu = ShortcutMenu(insert_btn)
         insert_menu.setStyleSheet(menu_style)
         add_section = lambda: (self.interpreter_view.page().runJavaScript("addSection()"), self.interpreter_view.setFocus())
-        insert_menu.addAction("Sektion", add_section)
+        insert_menu.add("Sektion", add_section, "Ctrl+.")
         insert_menu.addAction("Billede", self.insert_picture)
         insert_btn.setMenu(insert_menu)
         insert_btn.setStyleSheet(tool_style)
@@ -3711,15 +3737,15 @@ class MainWindow(QMainWindow):
         bar_layout.addStretch()
 
         file_btn = QToolButton()
-        file_menu = QMenu(file_btn)
+        file_menu = ShortcutMenu(file_btn)
         file_menu.setStyleSheet(f"""
             QMenu {{ background-color: {BUTTON}; color: {TEXT}; border: none; }}
             QMenu::item {{ padding: 6px 20px; }}
             QMenu::item:selected {{ background-color: {HOVER}; }}
         """)
-        file_menu.addAction("Åbn", self.open_regneark)
-        file_menu.addAction("Gem", self.save_regneark)
-        file_menu.addAction("Gem som", self.save_regneark_as)
+        file_menu.add("Åbn", self.open_regneark, "Ctrl+O")
+        file_menu.add("Gem", self.save_regneark, "Ctrl+S")
+        file_menu.add("Gem som", self.save_regneark_as, "Ctrl+Shift+S")
         file_menu.addAction("Eksportér som PDF", self.export_pdf)
 
 
@@ -3754,7 +3780,7 @@ class MainWindow(QMainWindow):
 
         new_tab = QToolButton()
         new_tab.setText("+")
-        new_tab.setToolTip("Ny side")
+        new_tab.setToolTip(shortcut_tip("Ny side", "Ctrl+T"))
         new_tab.setFocusPolicy(Qt.NoFocus)
         new_tab.setStyleSheet(f"""
             QToolButton {{ color: {BUTTON}; border: none; font-size: 18px; font-weight: bold; padding: 0 8px; }}
