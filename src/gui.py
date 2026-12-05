@@ -2677,7 +2677,7 @@ class Tutorial(QWidget):
             (kemi, lambda: [kemi.findChild(Sidebar)], "Vælg et værktøj her. Det åbner som et vindue du kan flytte rundt på.", lambda: self.open_sidebar(kemi)),
             (kemi, lambda: [kemi.panels["pH"].help_btn], "Tryk ? for at se hvordan værktøjet bruges, formlerne og et eksempel du kan prøve.", self.open_ph),
             (None, lambda: [button(4), button(5)], "Flere værktøjer til fysik og biotek, f.eks. DNA-oversættelse.", None),
-            (None, lambda: [button(2)], "Tegn molekyler og strukturformler. Under Navn kan du tegne ud fra et navn eller finde navnet på din tegning.", None),
+            (None, lambda: [button(2)], "Tegn molekyler og strukturformler.", None),
             (None, lambda: [button(6)], "Det periodiske system med data om alle grundstoffer.", None),
             (None, lambda: [main.search], "Søg efter et værktøj, f.eks. \"pH\", og tryk Enter.", None),
             (None, lambda: [main.menu_btn], "Alle sider, Indstillinger (bl.a. ordbog og pK<sub>s</sub>-tabeller) og Nyheder.", None),
