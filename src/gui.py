@@ -961,11 +961,11 @@ def Latex_to_calc(s: str) -> str:
 
         s = re.sub(r"_\{([^{}]*)\}", r"\1", s)
         s = re.sub(
-            r"\^\{([^{}]*)\}",
+            r"\^\{([^{}]*)\}(?=(\d?))",
             lambda m: "^"
             + (
                 m.group(1)
-                if re.fullmatch(r"-?\d+|\d*[+-]", m.group(1))
+                if re.fullmatch(r"-?\d+|\d*[+-]", m.group(1)) and not m.group(2)
                 else f"({m.group(1)})"
             ),
             s,
@@ -980,7 +980,7 @@ def Latex_to_calc(s: str) -> str:
     s = re.sub(
         r"\[([^\]]*)\]",
         lambda m: "["
-        + re.sub(r"\(([^()]*)\)/\(([^()]*)\)", r"\1/\2", m.group(1))
+        + re.sub(r"\(([^()]*)\)/\(([^()]*)\)", lambda f: f[1] + "/" + f[2].replace("*", "/"), m.group(1))
         + "]",
         s,
     )
