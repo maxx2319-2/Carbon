@@ -7,6 +7,7 @@ from chem import pKb_values
 import threading
 import quantity
 import chem
+import iupac
 import biotek
 import io
 import base64
@@ -4219,11 +4220,6 @@ class MainWindow(QMainWindow):
         name_btn.setMenu(name_menu)
         name_btn.setStyleSheet(tool_style)
         row.addWidget(name_btn)
-
-        self.molecule_status = QLabel()
-        self.molecule_status.setStyleSheet(f"color: {BUTTON};")
-        self.molecule_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        row.addWidget(self.molecule_status)
         row.addStretch()
         layout.addWidget(bar)
 
@@ -4393,13 +4389,11 @@ class MainWindow(QMainWindow):
         lines = bytes(reply.readAll()).decode("utf-8", "replace").splitlines()
         found = reply.error() == QNetworkReply.NoError and bool(lines) and "<" not in lines[0]
         if found:
-            self.molecule_status.clear()
             self.molecule_view.page().runJavaScript(f'ketcher.setMolecule({json.dumps(lines[0])})')
         reply.deleteLater()
         return found
 
     def structure_to_name(self):
-        self.molecule_status.clear()
         self.molecule_view.page().runJavaScript("ketcher.getSmiles().then(s => bridge.setSmiles(s))")
 
     def save_molecule(self, download):
@@ -4414,20 +4408,35 @@ class MainWindow(QMainWindow):
     def smiles_to_name(self, smiles):
         if not smiles:
             return
+        iupac_name = iupac.name(smiles)
         request = QNetworkRequest(QUrl(f"{PUBCHEM_URL}/smiles/property/Title/JSON"))
         request.setHeader(QNetworkRequest.ContentTypeHeader, "application/x-www-form-urlencoded")
         reply = self.network.post(request,b"smiles=" + bytes(QUrl.toPercentEncoding(smiles)))
-        reply.finished.connect(lambda: self.show_name(reply))
+        reply.finished.connect(lambda: self.show_name(reply, iupac_name))
 
-    def show_name(self, reply):
+    def show_name(self, reply, iupac_name):
         name = None
         if reply.error() == QNetworkReply.NoError:
             try:
                 name = json.loads(bytes(reply.readAll()))["PropertyTable"]["Properties"][0].get("Title")
             except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                 pass
-        self.molecule_status.setText(name or "Ikke fundet")
         reply.deleteLater()
+        if name:
+            name = iupac.en_to_da(name)
+        msg = QMessageBox(self)
+        msg.setWindowTitle("Navn")
+        msg.setText(f"IUPAC-navn: {iupac_name or 'Kan ikke navngives endnu'}\nAlmindeligt navn: {name or 'Ikke fundet'}")
+        msg.setIcon(QMessageBox.NoIcon)
+        msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        msg.setStyleSheet(f"""
+            QMessageBox {{ background-color: {BG}; }}
+            QLabel {{ color: {BUTTON}; }}
+            QPushButton {{ background-color: {BUTTON}; color: {TEXT}; padding: 6px 14px; border: none; border-radius: 8px; }}
+            QPushButton:hover {{ background-color: {HOVER}; }}
+        """)
+        msg.addButton("OK", QMessageBox.AcceptRole)
+        msg.exec()
 
     def open_kemi(self):
         self.slide_to(self.kemi_page)

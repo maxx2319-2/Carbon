@@ -24,6 +24,7 @@ COLLECT_PACKAGES = [
     "mendeleev",   # ships a sqlite db of element data
     "matplotlib",  # backend + font/style data
     "nacl",
+    "rdkit",
     "scipy",
     "sympy",
 ]

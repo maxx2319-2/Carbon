@@ -433,7 +433,7 @@
 
     function rember(mf) {
         const m = strip(mf.value).match(LOOP);
-        const all = [...editor.children];
+        const all = lines();
         mf.loop = m ? [all[m[1]-1], all[m[2]-1], m[3]] : null
     }
 
@@ -918,7 +918,7 @@
 
     function run() {
         if (!bridge) return;
-        runLines = [...editor.children];
+        runLines = lines();
         const text = runLines.map(el => isOut(el) || modeOf(el) !== "math" ? "" : strip(el.value));
         running = true;
         bridge.run(++runId, JSON.stringify(text));
@@ -1379,7 +1379,7 @@
         new QWebChannel(qt.webChannelTransport, ch =>{
             bridge = ch.objects.bridge;
             bridge.help(h => HELP = JSON.parse(h))
-            bridge.finished.connect((id, rows) => { if (id === runId) { running = false; showOutput(JSON.parse(rows), runLines); } });
+            bridge.finished.connect((id, rows) => { if (id === runId) { running = false; showOutput(JSON.parse(rows), runLines); reportDirty(); } });
             bridge.userWords(w => { for (const word of JSON.parse(w)) spell.ignored.add(word); lines().forEach(spellSchedule); });
 
 

@@ -321,10 +321,11 @@ def test_name_lookup_rejects_odd_replies(window, body):
     assert not window.draw_smiles(FakeReply(body))
 
 
-def test_structure_lookup_reports_odd_replies(window):
-    window.molecule_status.clear()
-    window.show_name(FakeReply(PORTAL))
-    assert window.molecule_status.text()
+def test_structure_lookup_reports_odd_replies(window, monkeypatch):
+    shown = []
+    monkeypatch.setattr(gui.QMessageBox, "exec", lambda self: shown.append(self.text()))
+    window.show_name(FakeReply(PORTAL), None)
+    assert shown == ["IUPAC-navn: Kan ikke navngives endnu\nAlmindeligt navn: Ikke fundet"]
 
 
 def test_changelog_handles_an_unreadable_reply(window):

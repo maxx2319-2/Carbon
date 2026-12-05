@@ -60,14 +60,39 @@ def test_bar_sits_above_ketcher_edge_to_edge(window):
     assert window.molecule_view.y() == bar.height()
 
 
-def test_found_name_shows_in_the_bar(window):
-    window.show_name(FakeReply(json.dumps({"PropertyTable": {"Properties": [{"Title": "acetic acid"}]}}).encode()))
-    assert window.molecule_status.text() == "acetic acid"
+@pytest.fixture
+def popups(monkeypatch):
+    shown = []
+    monkeypatch.setattr(gui.QMessageBox, "exec", lambda self: shown.append(self.text()))
+    return shown
 
 
-def test_unknown_structure_says_not_found(window):
-    window.show_name(FakeReply(b"{}"))
-    assert window.molecule_status.text() == "Ikke fundet"
+def test_found_name_shows_both_names_in_a_popup(window, popups):
+    window.show_name(FakeReply(json.dumps({"PropertyTable": {"Properties": [{"Title": "isobutane"}]}}).encode()), "2-methylpropan")
+    assert popups == ["IUPAC-navn: 2-methylpropan\nAlmindeligt navn: isobutan"]
+
+
+def test_common_name_is_translated_to_danish(window, popups):
+    window.show_name(FakeReply(json.dumps({"PropertyTable": {"Properties": [{"Title": "Acetic Acid"}]}}).encode()), None)
+    assert popups == ["IUPAC-navn: Kan ikke navngives endnu\nAlmindeligt navn: eddikesyre"]
+
+
+def test_unknown_structure_says_not_found(window, popups):
+    window.show_name(FakeReply(b"{}"), None)
+    assert popups == ["IUPAC-navn: Kan ikke navngives endnu\nAlmindeligt navn: Ikke fundet"]
+
+
+def test_find_navn_uses_the_danish_namer(window, popups, monkeypatch):
+    replies = []
+    monkeypatch.setattr(window.network, "post", lambda request, data: replies.append(PendingReply(b"{}")) or replies[-1])
+    window.smiles_to_name("CC(C)C")
+    replies[0].finish()
+    assert popups == ["IUPAC-navn: 2-methylpropan\nAlmindeligt navn: Ikke fundet"]
+
+
+def test_find_navn_on_an_empty_canvas_does_nothing(window, popups):
+    window.smiles_to_name("")
+    assert popups == []
 
 
 def test_empty_name_does_nothing(lookup):
@@ -101,14 +126,12 @@ def test_not_found_shows_in_the_dialog_and_allows_another_try(lookup):
 
 
 def test_found_name_draws_and_closes_the_dialog(window, lookup):
-    window.molecule_status.setText("old name")
     lookup.bodies.append((b"CC(=O)O\n", QNetworkReply.NoError))
     lookup.dialog.setTextValue("acetic acid")
     lookup.dialog.accept()
     lookup.replies[0].finish()
     assert not lookup.dialog.isVisible()
     assert lookup.dialog.result() == QDialog.Accepted
-    assert window.molecule_status.text() == ""
 
 
 def test_cancelling_during_a_search_aborts_it(lookup):
