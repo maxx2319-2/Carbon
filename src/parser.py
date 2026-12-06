@@ -221,7 +221,7 @@ class _Parser:
         self.take()
         result = self.expr()
         if self.take() != ("op", ")"):
-            raise ValueError('mangler ")"')
+            raise ValueError("Mangler ')'")
         return result
 
     def args(self, end = ")"):
@@ -231,7 +231,7 @@ class _Parser:
             self.take()
             result.append(self.expr())
         if self.take() != ("op", end):
-            raise ValueError(f'mangler "{end}"')
+            raise ValueError(f"Mangler '{end}'")
         return result
 
     def atom(self):
@@ -270,7 +270,7 @@ class _Parser:
             return quantity.create_quantity(1.0, value)
         if kind is None:
             raise ValueError('udtrykket slutter for tidligt')
-        raise ValueError(f'uventet "{value}" i {self.text}')
+        raise ValueError(f"Uventet '{value}'")
 
 def evaluate(equation,functions = None,bound = None):
     if not equation.strip():

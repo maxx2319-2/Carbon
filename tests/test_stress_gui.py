@@ -108,14 +108,12 @@ def test_list_result_keeps_its_braces():
     assert r"\{" in rows[1][1] or r"\lbrace" in rows[1][1]
 
 
-@pytest.mark.xfail(reason="B-18: ev() splits with splitlines(), which also breaks at U+2028, so later results move to the wrong lines", strict=True)
 def test_results_stay_on_their_own_lines():
     rows = json.loads(gui._InterpreterBridge().evaluate(json.dumps(["1+1 2+2", "5", "7"])))
     results = [rows[i + 1][1] for i, row in enumerate(rows) if row[0] == "code" and i + 1 < len(rows) and rows[i + 1][0] != "code"]
     assert results[1].endswith(r"\mathrm{5.0}") and results[2].endswith(r"\mathrm{7.0}")
 
 
-@pytest.mark.xfail(reason="C-05: an exception while turning results into LaTeX escapes evaluate(), so the whole run shows nothing", strict=True)
 def test_one_unprintable_result_does_not_hide_the_others():
     rows = json.loads(gui._InterpreterBridge().evaluate(json.dumps(["x=1", "integrate(x,x)+10^5000", "x+1"])))
     assert ["result", r"\Rightarrow\:\mathrm{2.0}"] in rows

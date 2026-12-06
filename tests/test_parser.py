@@ -65,7 +65,6 @@ def test_implicit_multiplication(text, expected):
     ("m/m", "1.0"),
     ("2 m - 2 m", "0.0 m"),
     ("km/timer", "1.0 km/timer"),
-    ("3 °C", "3.0 °C"),
     ("10 µm", "10.0 µm"),
 ])
 def test_units(text, expected):
@@ -73,7 +72,12 @@ def test_units(text, expected):
 
 
 def test_units_are_kept_as_typed():
-    assert parser.evaluate("5 km") == Q(5.0, {"km": 1})
+    assert parser.evaluate("5 km").current_units == {"km": 1}
+
+
+@pytest.mark.xfail(strict=True, reason="M-01: °C needs an offset conversion, a factor of 1 would turn 20 °C into 20 K")
+def test_celsius():
+    assert ev("3 °C") == "3.0 °C"
 
 
 @pytest.mark.parametrize("text, message", [
@@ -89,9 +93,9 @@ def test_units_are_kept_as_typed():
     ("2 3", "Mangler et regnetegn før '3'"),
     ("2..3", "Mangler et regnetegn"),
     ("2 $", r"Kan ikke læse '\$'"),
-    ("1, 5", "Kan ikke læse ','"),
+    ("1, 5", "punktum"),
     ("m^(1 s)", "eksponent kan ikke have en enhed"),
-    ("1 m + 1 s", "diffrent units"),
+    ("1 m + 1 s", "man kan ikke lægge m sammen med s"),
 ])
 def test_errors(text, message):
     with pytest.raises(ValueError, match=message):

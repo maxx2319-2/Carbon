@@ -121,7 +121,6 @@ def test_undo_history_is_bounded(view):
     assert result["entries"] <= 200 or result["bytes"] < 2_000_000
 
 
-@pytest.mark.xfail(reason="R-01: result rows are ordinary editable math-fields, so typing changes them and they get saved", strict=True)
 def test_result_rows_cannot_be_edited(view):
     js(view, r"""setSheet([["code","1+1"],["result","\\Rightarrow\\:\\mathrm{2.0}"]]); true""")
     pump(500)
@@ -133,7 +132,6 @@ def test_result_rows_cannot_be_edited(view):
     assert js(view, "editor.querySelector('math-field.out').value") == before
 
 
-@pytest.mark.xfail(reason="B-15: multi-line paste puts plain text straight into the LaTeX value, so % starts a comment", strict=True)
 def test_multi_line_paste_keeps_percent_signs(view):
     values = json.loads(js(view, r"""(() => {
         setSheet([["code",""]]); const mf = lines()[0]; mf.focus();
@@ -152,7 +150,6 @@ def test_loop_with_spaces_follows_its_lines(view):
     assert js(view, "strip(lines()[2].value)").replace(r"\:", "") == r"Loop\left(3,3,3\right)"
 
 
-@pytest.mark.xfail(reason="C-02: one bad plot row throws inside setSheet and stops the rest of the file from loading", strict=True)
 def test_corrupt_plot_row_does_not_stop_loading(view):
     result = js(view, r"""(() => { try { setSheet([["code","1+1"],["plot","{bad json"],["code","2+2"]]); return JSON.stringify(lines().map(l => strip(l.value))); } catch (e) { return "threw " + e.name; } })()""")
     assert result == '["1+1","2+2"]'
@@ -227,11 +224,9 @@ def plot_survives(data, wheel_rounds):
     return proc.stdout.strip().splitlines()[-1] == "OK"
 
 
-@pytest.mark.xfail(reason="C-01: zooming far into a plot makes the grid loop in draw() run forever and the page freezes", strict=True)
 def test_deep_plot_zoom_does_not_freeze():
     assert plot_survives({"functions": [{"js": "x*x", "label": "x^2"}], "start": -10, "end": 10}, 40)
 
 
-@pytest.mark.xfail(reason="C-01: the same grid loop never ends when the values are huge next to their spread, so PlotFunktion(x+10^17) freezes on its first draw", strict=True)
 def test_plot_with_huge_values_does_not_freeze():
     assert plot_survives({"functions": [{"js": "x + 100000000000000000", "label": "x + 100000000000000000"}], "start": -10, "end": 10}, 0)

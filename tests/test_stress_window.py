@@ -390,7 +390,6 @@ def test_acid_names_ignore_case(window, monkeypatch):
     assert ph.text().startswith("pH =")
 
 
-@pytest.mark.xfail(reason="U-01: the close prompts check 'not empty' instead of the unsaved dot, so saved sheets still ask", strict=True)
 def test_saved_sheets_close_without_asking(window):
     asked = []
     window.ask_close = lambda title, text: asked.append(title) or False
@@ -406,7 +405,6 @@ def test_saved_sheets_close_without_asking(window):
     assert asked == []
 
 
-@pytest.mark.xfail(reason="U-02: 'Luk' is the default button, so Enter in 'Vil du lukke?' throws the work away", strict=True)
 def test_enter_in_the_close_dialog_cancels(window):
     ticks = []
 
@@ -446,7 +444,6 @@ def test_license_activation_keeps_the_dialog_responsive(monkeypatch):
     assert ticks
 
 
-@pytest.mark.xfail(reason="U-04: an invalid key is replaced by the error text, so the student has to retype it", strict=True)
 def test_license_error_keeps_the_typed_key(monkeypatch):
     monkeypatch.setattr(license_manager, "check_license", lambda key: (False, "Ugyldig licens"))
     dialog = gui.LicenseWindow()
@@ -476,7 +473,6 @@ def test_long_panel_result_stays_readable(window):
     assert box["font"] >= 10 and box["width"] <= box["room"]
 
 
-@pytest.mark.xfail(reason="R-11: unit fractions like mol/ml are drawn as \\frac and the denominator is cut off", strict=True)
 def test_unit_fraction_result_is_not_clipped(window):
     body, fields, outputs = calc(window, "unit", "2.5[mol/l]", "mol/ml")
     settle(600)
@@ -484,19 +480,16 @@ def test_unit_fraction_result_is_not_clipped(window):
     assert box["bottom"] <= box["field_bottom"] - 1
 
 
-@pytest.mark.xfail(reason="R-12: regneark.html asks for the font 'Segoe-UI', which doesn't exist", strict=True)
 def test_autocomplete_uses_the_ui_font(window):
     family = js(window.interpreter_view, "getComputedStyle(document.getElementById('suggest')).fontFamily")
     assert "Segoe UI" in family
 
 
-@pytest.mark.xfail(reason="R-13: panel inputs have no '->' shortcut, so arrows show as '− >'", strict=True)
 def test_panel_inputs_turn_arrows_into_arrows(window):
     body, fields, outputs, button = open_panel(window, "balance")
     assert js(fields[0], "String(mf.inlineShortcuts['->'])") != "undefined"
 
 
-@pytest.mark.xfail(reason="R-14: panel errors go through calc_to_latex, so they render in math mode as 'Error :'", strict=True)
 def test_panel_errors_render_as_text(window):
     body, fields, outputs = calc(window, "unit", "5[m]", "")
     settle(400)
@@ -520,7 +513,6 @@ def test_decimal_comma_gets_a_danish_hint(window):
     assert "punktum" in outputs[0].text().lower()
 
 
-@pytest.mark.xfail(reason="P-07: Analyse runs on the GUI thread and freezes the window for about a second", strict=True)
 def test_analyse_keeps_the_window_responsive(window):
     body, fields, outputs, button = open_panel(window, "analysis")
     fields[0].setText("C6H12O6")
@@ -562,7 +554,6 @@ def test_pk_table_add_stays_fast_with_200_entries(window):
     assert elapsed < 0.15
 
 
-@pytest.mark.xfail(reason="C-08: a damaged pKs table in the settings stops MainWindow from being created", strict=True)
 def test_corrupt_stored_pk_table_does_not_stop_startup(isolated_settings):
     saved = dict(chem.pKa_values)
     isolated_settings.setValue("pKa_values", "{not json")

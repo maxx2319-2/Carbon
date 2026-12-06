@@ -22,19 +22,24 @@ def make_interpreter():
     ("x = 1[m]",    "x", "1.0 m Quantity"),
     ("x = 1+1",     "x", "2.0 Quantity"),
     ("x = 2[m]/1[s]", "x", "2.0 m/s Quantity"),
-    ("y = slop",  "y", "slop str"),
-    ('z = slop2', "z", "slop2 str"),
-    ("z=slop2",   "z", "slop2 str"),
-    ('s = a b',   "s", "a b str"),
-    ("s = it\'s", "s", "it's str"),
+    ("y = 'slop'",  "y", "slop str"),
+    ('z = "slop2"', "z", "slop2 str"),
+    ("z='slop2'",   "z", "slop2 str"),
+    ('s = "a b"',   "s", "a b str"),
     ])
 def test_variable_save(interpreter, line, name, expected):
     interpreter.ev(line)
     assert str(interpreter.variables[name]) == expected
 
 
-def test_assignment_gives_no_output(interpreter):
-    assert interpreter.ev("x = 1") == {}
+@pytest.mark.xfail(strict=True, reason="a text with both ' and \" is refused, so an apostrophe can't be used inside \"...\"")
+def test_apostrophe_inside_double_quotes(interpreter):
+    interpreter.ev('s = "it\'s"')
+    assert str(interpreter.variables["s"]) == "it's str"
+
+
+def test_assignment_shows_its_value(interpreter):
+    assert interpreter.ev("x = 1") == {0: "1.0"}
 
 
 def test_reassigning_overwrites(interpreter):
@@ -69,8 +74,6 @@ def test_variables_are_kept_between_runs(interpreter):
     assert str(interpreter.ev("x+1")[0]) == "2.0"
 
 
-@pytest.mark.xfail(reason="the variable's text is pasted in without parentheses, so x^2 only squares the "
-                          "unit or the minus sign is applied last; as_expr() in interpreter.py wraps it")
 @pytest.mark.parametrize("text, expected", [
     ("x = 2[m]\nx^2", "4.0 m^2"),
     ("x = -2\nx^2", "4.0"),
@@ -135,13 +138,11 @@ def test_error_does_not_stop_next_line(interpreter):
     assert str(out[1]) == "2.0"
 
 
-@pytest.mark.xfail(reason="the inner `except: raise ValueError(\"interpreter\")` hides the real message")
 def test_error_shows_real_message(interpreter):
     out = interpreter.ev("(2 + 3")
     assert "Mangler ')'" in out[0]
 
 
-@pytest.mark.xfail(reason="a name that isn't a function is read as a unit: ukendt(1) gives 1.0 ukendt")
 def test_unknown_function(interpreter):
     assert str(interpreter.ev("ukendt(1)")[0]).startswith("Error")
 
@@ -188,7 +189,7 @@ def test_help_for_function(interpreter):
 
 def test_help_unknown_function(interpreter):
     out = interpreter.ev("Help(foo)")
-    assert out[0].startswith("Error: Ukendt function foo")
+    assert out[0].startswith("Error: Ukendt funktion foo")
     assert "config.json" not in out[0]
 
 
@@ -223,8 +224,8 @@ def test_afstem_bad_input(interpreter, line):
 
 
 @pytest.mark.parametrize("line, message", [
-    ("Afstem(H2+O2->Xx)", "Error: Xx is not a valid atom"),
-    ("Afstem(H2->O2)", "Error: Reaction cannot be balanced uniquely"),
+    ("Afstem(H2+O2->Xx)", "Error: Xx er ikke et gyldigt grundstof"),
+    ("Afstem(H2->O2)", "Error: Reaktionen kan ikke afstemmes entydigt"),
 ])
 def test_afstem_chemistry_errors(interpreter, line, message):
     assert interpreter.ev(line)[0] == message
@@ -298,14 +299,14 @@ def test_EnhedKonvertering(interpreter,line,expected):
 ])
 
 def test_EnhedKonvertering_bad_input(interpreter,line):
-    assert interpreter.ev(line)[0] == 'Error: EnhedKonvertering(Quantity,ny Enhed eller "SI" for SI enhed)'
+    assert interpreter.ev(line)[0] == "Error: " + interpreter.error_text["EnhedKonvertering"]
 
 
 
 def test_loop_over_its_own_line_is_an_error(interpreter):
     out = interpreter.ev("1+1\nLoop(1,2,2)")
     assert str(out[0]) == "2.0"
-    assert out[1] == "Error: " + interpreter.error_text["Loop"]
+    assert out[1] == "Error: Kan ikke have loop inde i sig selv"
 
 
 def test_loop_with_non_number_does_not_stop_other_lines(interpreter):

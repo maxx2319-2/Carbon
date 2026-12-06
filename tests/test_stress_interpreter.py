@@ -154,17 +154,14 @@ def test_sqrt_works_in_symbolic_functions(text):
     assert not str(ev(text)[0]).startswith("Error")
 
 
-@pytest.mark.xfail(reason="B-02: exclude_loops compares the name with 'loop', so loop lines also run once outside the loop", strict=True)
 def test_loop_runs_its_lines_exactly_count_times():
     assert str(ev("x = 0\nx += 1\nLoop(2,2,3)\nx")[3]) == "3.0"
 
 
-@pytest.mark.xfail(reason="B-03: a variable is only replaced between word boundaries, so 2x stays the unit x", strict=True)
 def test_number_times_variable():
     assert str(ev("x = 5\n2x")[1]) == "10.0"
 
 
-@pytest.mark.xfail(reason="B-03: the variable's text is pasted in without parentheses", strict=True)
 @pytest.mark.parametrize("text, expected", [
     ("a = -2\n3 a", "-6.0"),
     ("v = 2[m/s]\n10/v", "5.0 s/m"),
@@ -173,13 +170,11 @@ def test_variable_is_used_as_one_value(text, expected):
     assert str(ev(text)[1]) == expected
 
 
-@pytest.mark.xfail(reason="B-04: any text before = becomes a variable name, even a number", strict=True)
 def test_a_number_cannot_become_a_variable():
     out = ev("2 = 5\n2+2")
     assert str(out[0]).startswith("Error") and str(out[1]) == "4.0"
 
 
-@pytest.mark.xfail(reason="B-05: plain calculations never convert units, so km and m can't be added", strict=True)
 @pytest.mark.parametrize("text", ["1[km] + 500[m]", "1[kg] - 200[g]"])
 def test_adding_the_same_kind_of_unit(text):
     assert not str(ev(text)[0]).startswith("Error")
@@ -204,13 +199,11 @@ def test_constants_are_numbers(text, expected):
     assert ev(text)[0].value == pytest.approx(expected, rel=1e-4)
 
 
-@pytest.mark.xfail(reason="B-07: Help() only looks in error_text, which has no maths functions", strict=True)
 @pytest.mark.parametrize("name", ["Ln", "Sin", "Round"])
 def test_help_for_maths_functions(name):
     assert not str(ev(f"Help({name})")[0]).startswith("Error")
 
 
-@pytest.mark.xfail(reason="B-08: `variables` is only set when a Variabler= part exists", strict=True)
 def test_systemløs_without_variabler_explains_the_syntax():
     assert ev("SystemLøs(x+y=2, x-y=0, z=1)")[0] == "Error: " + interpreter.EV().error_text["SystemLøs"]
 
@@ -226,27 +219,22 @@ def test_cubic_metres_to_litres():
     assert ev("EnhedKonvertering(1[m^3], l)")[0].value == pytest.approx(1000)
 
 
-@pytest.mark.xfail(reason="B-11: unknown parts of the target unit are skipped silently", strict=True)
 def test_unknown_target_unit_is_an_error():
     assert str(ev("EnhedKonvertering(5[km], mxyz)")[0]).startswith("Error")
 
 
-@pytest.mark.xfail(reason="B-12: procent re-parses str(quantity), so compound units are split up", strict=True)
 def test_masseprocent_with_compound_units():
     assert ev("MasseProcent(2[g/l], 4[g/l])")[0] == "50%"
 
 
-@pytest.mark.xfail(reason="B-13: BjerrumDiagram doesn't strip the names, so ' carbonsyre' is read as a unit", strict=True)
 def test_bjerrum_names_after_a_space():
     assert not isinstance(ev("BjerrumDiagram(ethansyre, carbonsyre)")[0], str)
 
 
-@pytest.mark.xfail(reason="B-14: lowercase or empty formulas give molar mass 0 instead of an error", strict=True)
 def test_analyse_rejects_a_formula_without_elements():
     assert str(ev("Analyse(co2)")[0]).startswith("Error")
 
 
-@pytest.mark.xfail(reason="B-17: parentheses are ignored, so Afstem balances the wrong formulas and prints a wrong equation", strict=True)
 def test_afstem_with_parentheses_is_right_or_an_error():
     out = str(ev("Afstem(K4Fe(CN)6 + KMnO4 + H2SO4 -> KHSO4 + Fe2(SO4)3 + MnSO4 + HNO3 + CO2 + H2O)")[0])
     assert out.startswith("Error") or out.startswith("10K4Fe(CN)6 + 122KMnO4 + 299H2SO4")

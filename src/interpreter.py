@@ -485,9 +485,9 @@ class EV:
 
                                 elif "StartGæt" in part:
                                     _,g = part.split("=")
-                                    if "(" not in g or ")" not in g:
+                                    if not ("(" in g and ")" in g or "{" in g and "}" in g):
                                         raise ValueError(self.error_text["SystemLøs"])
-                                    guess = [float(n) for n in g.strip().strip("(").strip(")").split(",")]
+                                    guess = [float(n) for n in g.strip().strip("({").strip(")}").split(",")]
 
                                 elif "Interval" in part:
                                     interval = self.parse_interval(part, "SystemLøs")
