@@ -248,7 +248,7 @@
     const reportMode = mf => !["section", "picture", "pagebreak"].includes(modeOf(mf)) && bridge?.reportMode(modeOf(mf));
     const styled = (mf, raw) => modeOf(mf) === "math" ? highlight(strip(raw)) : raw;
     const clean = (mf, latex) => isText(mf) ? latex : strip(latex);
-    const latexOf = mf => { if (isText(mf)) for (let i = 1; i <= mf.lastOffset; i++) { const a = mf._mathfield.model.at(i); if (a.mode === "text" && /^[æÆØåÅß]$/.test(a.value)) a.verbatimLatex = a.value; } return clean(mf, mf.value); };
+    const latexOf = mf => { if (isText(mf)) for (let i = 1; i <= mf.lastOffset; i++) { const a = mf._mathfield.model.at(i); if (a.mode === "text" && /^[æÆØåÅß]$/.test(a.value)) a.verbatimLatex = a.value; if (isGap(a) && isGap(mf._mathfield.model.at(i - 1))) a.verbatimLatex = "\\;"; } return clean(mf, mf.value); };
     const rawOf = mf => modeOf(mf) === "picture" ? mf.picture : latexOf(mf);
 
 
@@ -466,6 +466,7 @@
     function focusLine(mf, where = "end") {
         if (!mf) return;
         mf.focus();
+        mf._mathfield.keyboardDelegate.focus();
         mf.position = where === "end" ? mf.lastOffset : 0;
     }
 
@@ -582,6 +583,7 @@
 
     function onPaste(e) {
         const text = e.clipboardData.getData("text/plain").replace(/\r/g, "");
+        if (!sel && !text.includes("\n") && isText(e.currentTarget)) { e.preventDefault(); e.stopPropagation(); e.currentTarget.insert(text, { insertionMode: "replaceSelection", mode: "text", format: "text" }); return; }
         if (!sel && (isOut(e.currentTarget) || ["picture", "pagebreak"].includes(modeOf(e.currentTarget)) || !text.includes("\n"))) return;
         e.preventDefault();
         e.stopPropagation();
@@ -650,6 +652,7 @@
         mf.addEventListener("selection-change", () => { followCaret(mf); sendStyle(mf); });
         mf.addEventListener("selection-change", () => spellSchedule(mf));
         mf.addEventListener("focusout", () => spellSchedule(mf));
+        mf.addEventListener("focusin", () => spellSchedule(mf));
         mf.addEventListener("focusin", () => followCaret(mf));
         mf.addEventListener("copy", e => copySel(e, false), true);
         mf.addEventListener("cut", e => copySel(e, true), true);
@@ -684,9 +687,88 @@
         applyMode(mf, mode);
         mf.style.fontSize = size;
         setLine(mf, raw);
-        mf.addEventListener("input", () => { const text = isText(mf); clearOutput(mf); if (!text) makeSqrt(mf); recolour(mf); rember(mf); if (modeOf(mf) === "math") updateSuggest(mf); record(); spellSchedule(mf); });
+        mf.addEventListener("input", () => { const text = isText(mf); clearOutput(mf); if (!text) makeSqrt(mf); recolour(mf); rember(mf); if (modeOf(mf) === "math") updateSuggest(mf); record(); spellSchedule(mf); if (text) setTimeout(() => { if (reflow(mf)) { current = null; record(); } }); });
         mf.addEventListener("blur",hideSuggest);
         return mf;
+    }
+
+    const isCont = mf => !!mf?.dataset.wrap && [mf, prevLine(mf)].every(l => l && modeOf(l) === "text");
+    const isGap = atom => atom.mode === "text" && (atom.value === " " || atom.type === "spacing");
+    const base = mf => mf.shadowRoot.querySelector(".ML__base").getBoundingClientRect();
+
+    function drawLine(mf) {
+        mf._mathfield.atomBoundsCache = undefined;
+        if (!mf._mathfield.dirty) return;
+        mf.onScrollIntoView = () => {};
+        mf._mathfield.scrollIntoView();
+        mf.onScrollIntoView = undefined;
+    }
+
+    function room(mf) {
+        const sides = (el, prop) => { const s = getComputedStyle(el); return parseFloat(s[prop + "Left"]) + parseFloat(s[prop + "Right"]); };
+        return editor.clientWidth - sides(editor, "padding") - sides(mf, "margin") - [mf, ...mf.shadowRoot.querySelectorAll("[part=container], [part=content]")].reduce((sum, el) => sum + sides(el, "padding"), 0);
+    }
+
+    function cut(mf) {
+        const box = base(mf), limit = box.left + room(mf);
+        if (box.right <= limit + 0.5) return null;
+        const model = mf._mathfield.model, roots = [];
+        for (let i = 1; i <= mf.lastOffset; i++) if (model.at(i).parent === model.root) roots.push(i);
+        let lo = 0, hi = roots.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if ((mf.getElementInfo(roots[mid])?.bounds?.right ?? 0) <= limit) lo = mid; else hi = mid - 1;
+        }
+        if (lo === roots.length - 1) return null;
+        for (let j = lo; j >= 0; j--) if (isGap(model.at(roots[j])) && !isGap(model.at(roots[j + 1]))) return roots[j];
+        return roots[lo];
+    }
+
+    function pulls(line, next) {
+        if (line.lastOffset && !isGap(line._mathfield.model.at(line.lastOffset))) return true;
+        drawLine(next);
+        const model = next._mathfield.model;
+        let piece = 0;
+        for (let i = 1; i <= next.lastOffset; i++) {
+            if (model.at(i).parent !== model.root) continue;
+            if (piece && isGap(model.at(piece)) && !isGap(model.at(i))) break;
+            piece = i;
+        }
+        return base(line).width + (next.getElementInfo(piece)?.bounds?.right ?? Infinity) - base(next).left <= room(line) + 0.5;
+    }
+
+    function reflow(mf) {
+        if (!mf.isConnected || modeOf(mf) !== "text" || !editor.clientWidth) return false;
+        const focus = document.activeElement;
+        let line = isCont(mf) ? prevLine(mf) : mf, at = { mf: focus, pos: focus?.position }, seen = false, changed = false;
+        while (line) {
+            seen ||= line === mf;
+            let next = nextLine(line);
+            const cont = isCont(next);
+            drawLine(line);
+            let k = cut(line), joined = false;
+            if (k === null && cont && pulls(line, next)) {
+                if (at.mf === next) at = { mf: line, pos: line.lastOffset + at.pos };
+                setLine(line, latexOf(line) + latexOf(next));
+                drawLine(line);
+                k = cut(line);
+                joined = true;
+                changed = true;
+                if (k === null) { seen ||= next === mf; next.remove(); continue; }
+            }
+            if (k === null) { if (seen || !cont) break; line = next; continue; }
+            latexOf(line);
+            const head = line.getValue(0, k, "latex"), tail = line.getValue(k, line.lastOffset, "latex"), shift = line.lastOffset - k, move = at.mf === line && at.pos > k;
+            setLine(line, head);
+            if (cont && !joined && at.mf === next) at.pos += shift;
+            if (cont) setLine(next, joined ? tail : tail + latexOf(next));
+            else { next = newLine(line, tail, "text", line.style.fontSize); next.dataset.wrap = "1"; }
+            if (move) at = { mf: next, pos: at.pos - k };
+            changed = true;
+            line = next;
+        }
+        if (changed && at.mf?.isConnected) { if (document.activeElement !== at.mf) focusLine(at.mf); at.mf.position = at.pos; }
+        return changed;
     }
 
     const undoStack = [];
@@ -696,7 +778,7 @@
     function snapshot () {
         const all = lines();
         const mf = document.activeElement;
-        return {raws: all.map(rawOf), modes: all.map(modeOf), sizes: all.map(l => l.style.fontSize), depths: all.map(l => l.dataset.depth ?? ""), line: all.indexOf(mf), position: mf?.position ?? 0};
+        return {raws: all.map(rawOf), modes: all.map(modeOf), sizes: all.map(l => l.style.fontSize), depths: all.map(l => l.dataset.depth ?? ""), wraps: all.map(l => l.dataset.wrap ?? ""), line: all.indexOf(mf), position: mf?.position ?? 0};
     }
 
     function record() {
@@ -751,6 +833,7 @@
         }
         all.forEach((mf,i) =>{
             if (s.depths[i]) mf.dataset.depth = s.depths[i]; else delete mf.dataset.depth;
+            if (s.wraps[i]) mf.dataset.wrap = s.wraps[i]; else delete mf.dataset.wrap;
             if (same(mf, i)) return;
             clearOutput(mf);
             applyMode(mf, s.modes[i]);
@@ -873,6 +956,8 @@
             line.textSize = text ? mf.style.fontSize : mf.textSize;
             line.textStyle = style;
             focusLine(line, "start");
+            reflow(mf);
+            reflow(line);
             if (text) line.applyStyle(style);
             record();
             return;
@@ -884,6 +969,7 @@
         if (e.key === "Delete" && atEnd && modeOf(mf) === "section") { stop(); return; }
 
         if (e.key === "Backspace" && atStart && prev && ["picture", "pagebreak"].includes(modeOf(prev))) { stop(); if (!mf.lastOffset) { clearOutput(mf); mf.remove(); } prev.focus(); record(); return; }
+        if (e.key === "Backspace" && atStart && isCont(mf)) { stop(); focusLine(prev); prev.executeCommand("deleteBackward"); return; }
         if (e.key === "Backspace" && atStart && prev) {
             stop();
             clearOutput(prev);
@@ -893,9 +979,11 @@
             mf.remove();
             prev.focus();
             prev.position = join;
+            reflow(prev);
             record();
             return;
         }
+        if (e.key === "Delete" && atEnd && isCont(next)) { stop(); focusLine(next, "start"); next.executeCommand("deleteForward"); return; }
         if (e.key === "Delete" && atEnd && next) {
             stop();
             clearOutput(mf);
@@ -903,6 +991,7 @@
             const join = mf.lastOffset;
             setLine(mf, latexOf(mf) + latexOf(next), join);
             next.remove();
+            reflow(mf);
             record();
             return;
         }
@@ -1320,6 +1409,13 @@
         return { color, backgroundColor, fontSeries, fontShape };
     }
 
+    function asText(mf) {
+        const atoms = mf._mathfield.model.root.children.slice(1);
+        if (!atoms.length || !atoms.every(a => a.mode === "math" && !a.hasChildren && ["mord", "mpunct", "mbin", "mrel", "spacing"].includes(a.type))) return;
+        mf.value = "";
+        mf.insert(atoms.map(a => a.type === "spacing" ? " " : a.value).join(""), { mode: "text", format: "text", style: {} });
+    }
+
     function setMode(mode, mf = lastField ?? first) {
         hideSuggest();
         for (const line of sel ? selectedLines() : [mf]) {
@@ -1334,8 +1430,10 @@
             applyMode(line, mode);
             line.style.fontSize = mode === "text" ? line.textSize ?? "" : "";
             setLine(line, mode === "text" && line.textLatex && strip(line.textLatex) === raw ? line.textLatex : raw, line.position);
+            if (mode === "text") asText(line);
             if (mode !== "text") line.applyStyle({color: "none", backgroundColor: "none"});
             else if (line.textStyle) line.applyStyle(line.textStyle);
+            reflow(line);
         }
         if (sel) paint(); else mf.focus();
         reportMode(mf);
@@ -1349,6 +1447,7 @@
         if (operation === "toggle" && mf.selectionIsCollapsed && mf.queryStyle(style) === "all")
             mf.applyStyle(Object.fromEntries(Object.keys(style).map(k => [k, "auto"])));
         else mf.applyStyle(style, { operation });
+        reflow(mf);
         record();
         sendStyle(mf);
     }
@@ -1370,6 +1469,7 @@
         size = Math.min(Math.max(size, 8), 48);
         mf.style.fontSize = size === 18 ? "" : size + "px";
         mf.focus();
+        reflow(mf);
         record();
         return size;
     }
@@ -1425,7 +1525,7 @@
     function getSheet(){
         return [...editor.children].map(el => {
             if (!isOut(el) && modeOf(el) === "section") return ["code", latexOf(el), "section", sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")];
-            if (!isOut(el)) return modeOf(el) === "math" ? ["code", strip(el.value)] : ["code", rawOf(el), modeOf(el), ...(el.style.fontSize ? [el.style.fontSize] : [])];
+            if (!isOut(el)) return modeOf(el) === "math" ? ["code", strip(el.value)] : ["code", rawOf(el), modeOf(el), ...(el.dataset.wrap ? [el.style.fontSize, "wrap"] : el.style.fontSize ? [el.style.fontSize] : [])];
             const width = el.style.width ? [el.style.width] : [];
             if (el.classList.contains("plot")) return ["plot", JSON.stringify(el.data), ...(width.length ? ["", ...width] : [])];
             const print = el.querySelector(".print-version")?.src;
@@ -1447,7 +1547,10 @@
         first.style.fontSize = code[0]?.[2] === "section" ? "" : code[0]?.[3] ?? "";
         setLine(first, code[0]?.[1] ?? "");
         let last = first;
-        for (const [, raw, mode, size] of code.slice(1)) last = newLine(last, raw, mode, mode === "section" ? "" : size);
+        for (const [, raw, mode, size, wrap] of code.slice(1)) {
+            last = newLine(last, raw, mode, mode === "section" ? "" : size);
+            if (wrap) last.dataset.wrap = "1";
+        }
         const all = lines();
         const counts = [];
         all.forEach((mf, i) => {
@@ -1761,7 +1864,7 @@
         const model = mf._mathfield.model, chars = [];
         for (let i = 1; i <= mf.lastOffset; i++) {
             const atom = model.at(i);
-            chars.push(atom?.mode === "text" && atom.parent === model.root ? atom.value : null);
+            chars.push(atom?.mode === "text" && atom.parent === model.root ? (isGap(atom) ? " " : atom.value) : null);
         }
         return chars;
     }
@@ -2026,7 +2129,7 @@
     function grammarIssues(mf, all = false) {
         if (!spell.grammar || isOut(mf) || !isText(mf)) return [];
         const chars = spellChars(mf), typing = !all && document.activeElement === mf && mf.selectionIsCollapsed ? mf.position : -1;
-        return grammar.check(chars, spell.grammar).filter(g => !(typing >= g.start && typing <= g.end) && !spell.skipped.has(grammarKey(chars, g)));
+        return grammar.check(chars, spell.grammar).filter(g => !(typing >= g.start && typing <= g.end) && !spell.skipped.has(grammarKey(chars, g)) && !(g.rule === "P1" && (isCont(nextLine(mf)) || !all && document.activeElement === mf)));
     }
 
     function closeSpellMenu() { spellMenu.style.display = "none"; }

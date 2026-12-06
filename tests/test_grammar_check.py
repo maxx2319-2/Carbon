@@ -120,8 +120,8 @@ def test_context_menu_on_the_blue_line_opens_the_grammar_menu(sheet):
 DANISH = "Hvis vi ser på det område ville vi se det. Æbler, Øl og Ålborg er søde, Maß"
 
 
-def shown(view, line=0):
-    return js(view, f"lines()[{line}].shadowRoot.querySelector('.ML__content').textContent")
+def shown(view):
+    return js(view, "lines().map(l => l.shadowRoot.querySelector('.ML__content').textContent).join('')")
 
 
 def type_text(view, text):
@@ -130,8 +130,8 @@ def type_text(view, text):
     pump(300)
 
 
-def letters_intact(view, line=0):
-    return js(view, f"!spellChars(lines()[{line}]).includes(null)")
+def letters_intact(view):
+    return js(view, "lines().every(l => !spellChars(l).includes(null))")
 
 
 def test_danish_letters_survive_undo(sheet):
@@ -194,6 +194,9 @@ def test_missing_period_waits_until_the_caret_leaves_the_line(sheet):
     pump(300)
     assert blue(sheet) == 0
     js(sheet, "lines()[0].position = 0; true")
+    pump(300)
+    assert blue(sheet) == 0
+    js(sheet, "lines()[0].blur(); true")
     pump(300)
     assert blue(sheet) == 1
     assert issues(sheet) == ["P1"]
