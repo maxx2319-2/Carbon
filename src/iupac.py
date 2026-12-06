@@ -102,7 +102,7 @@ def find_chains(mol,leaves):
 
     for a, b in combinations(leaves,2):
         C_only = True
-        path =    ch.GetShortestPath(mol,a,b)
+        path = ch.GetShortestPath(mol,a,b)
         for atom in path:
             if mol.GetAtoms()[atom].GetSymbol() != "C":
                 C_only = False

@@ -132,6 +132,14 @@ def test_find_main_chain_without_carbon():
     ("CC(C)CC(CC)CC", "4-ethyl-2-methylhexan"),
     ("CCC(C)(CC)CC", "3-ethyl-3-methylpentan"),
     ("CCCC(CCC)CCCC", "4-propyloctan"),
+    ("CCC(CC)CC(C)CC", "3-ethyl-5-methylheptan"),
+    ("CCCC(C(C)C)CCC", "4-(propan-2-yl)heptan"),
+    ("CCCCC(C(C)CC)CCCC", "5-(butan-2-yl)nonan"),
+    ("CCCCC(C(C)(C)C)CCCC", "5-tert-butylnonan"),
+    ("CCCCC(CC(C)C)CCCC", "5-(2-methylpropyl)nonan"),
+    ("CCCCC(CC(C)(C)C)CCCC", "5-(2,2-dimethylpropyl)nonan"),
+    ("CCCCC(CC(C)C)(CC(C)C)CCCC", "5,5-bis(2-methylpropyl)nonan"),
+    ("CCCC(C(C)C)C(C(C)C)CCC", "4,5-di(propan-2-yl)octan"),
 ])
 def test_name_alkanes(smiles, expected):
     assert iupac.name(smiles) == expected
