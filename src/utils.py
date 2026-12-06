@@ -116,20 +116,17 @@ def is_even(x):
 
 
 def split_on_delimiters(text, delimiters):
-    # Sort by length (longest first) so longer matches take priority
     delimiters = sorted(delimiters, key=len, reverse=True)
     pattern = "|".join(re.escape(d) for d in delimiters)
-    # Split and keep the delimiters in the result
     chunks = re.split(f"({pattern})", text)
-    # Remove empty strings that can appear between matches
     return [c for c in chunks if c != ""]
 
 
 def count_sig_figs(part):
-    m = re.match(r"\s*-?\d+\.?\d*(?:[eE][+-]?\d+)?", str(part))
+    m = re.match(r"[\s(]*(-?\d+\.?\d*(?:[eE][+-]?\d+)?)", str(part))
     if not m:
         raise ValueError(f"Invalid number: {part!r}")
-    s = str(Decimal(m.group(0))).replace(".", "").replace("-", "")
+    s = str(Decimal(m.group(1))).replace(".", "").replace("-", "")
     return max(len(s.lstrip("0")), 1)
 
 
@@ -151,6 +148,12 @@ def significant_figures(x, inputs):
     decimals = n - 1 - math.floor(math.log10(abs(x)))
     result = round(x, decimals)
     return int(result) if decimals <= 0 else result
+
+
+def format_significant_figures(x, inputs):
+    n = min_sig_figs(inputs) or config.rounding_decimals
+    decimals = n - 1 - math.floor(math.log10(abs(x))) if x else 0
+    return f"{round(x, decimals):.{max(decimals, 0)}f}"
 
 
 def round_pH(x, inputs):

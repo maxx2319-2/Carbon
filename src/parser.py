@@ -1,6 +1,7 @@
 import re
 from quantity import quantity
 import math
+import cmath
 from path import resource_path
 import json
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ with open(resource_path("config.json")) as f:
 
 
 FUNCTIONS = {
-    "Ln": math.log,
+    "Ln": lambda x: cmath.log(x) if isinstance(x, complex) or x < 0 else math.log(x),
     "Log": math.log10,
     "Exp": math.exp,
     "Sin": lambda x : math.sin(math.radians(x)),
@@ -33,7 +34,7 @@ FUNCTIONS = {
     "ArcCosh": math.acosh,
     "ArcTanh": math.atanh,
     "Cbrt": math.cbrt,
-    "Abs": math.fabs,
+    "Abs": abs,
     "Floor": math.floor,
     "Ceil": math.ceil,
     "Round": lambda x, n=0: float(Decimal(str(x)).quantize(Decimal(1).scaleb(-int(n)), rounding=ROUND_HALF_UP)),
@@ -47,6 +48,7 @@ CONSTANTS = {
             "π": (math.pi,""),
             "ℯ": (math.e,""),
             "oo": (math.inf, ""),
+            "ⅈ": (1j, ""),
             "𝑐": (2.99792458e8, "m/s"),
             "𝑔": (9.82, "m/s^2"),
             "𝐺": (6.674e-11,"N m^2/kg^2"),
@@ -62,7 +64,8 @@ CONSTANTS = {
             "𝑚": (9.109e-31, "kg"),
             "𝑝": (1.6726e-27,"kg"),
             "𝐾": (1.0e-14, "mol^2/L^2"),
-            "𝑉": (24.5, "L/mol")
+            "𝑉": (24.5, "L/mol"),
+            "ħ": (1.054571817e-34,"J s"),
             }
 
 VECTOR_FUNCTIONS = {
@@ -149,7 +152,7 @@ class _Parser:
     def expect_end(self):
         kind, value = self.peek()
         if value == ",":
-            raise ValueError("brug punktum som decimal ikke komma")
+            raise ValueError("Brug punktum som decimaltegn, ikke komma")
         if kind is not None:
             raise ValueError(f"Uventet '{value}' i '{self.text}'")
 
@@ -199,6 +202,10 @@ class _Parser:
             if exponent.dimension:
                 raise ValueError("En eksponent kan ikke have en enhed")
             p = exponent.value
+            if isinstance(p, complex):
+                if base.dimension:
+                    raise ValueError("En enhed kan ikke opløftes i et komplekst tal")
+                return quantity(base.value ** p, {}, {})
             return base ** (int(p) if float(p).is_integer() else p)
         return base
 
@@ -214,7 +221,7 @@ class _Parser:
         self.take()
         result = self.expr()
         if self.take() != ("op", ")"):
-            raise ValueError(f'mangler ")" i {self.text}')
+            raise ValueError('mangler ")"')
         return result
 
     def args(self, end = ")"):
@@ -224,7 +231,7 @@ class _Parser:
             self.take()
             result.append(self.expr())
         if self.take() != ("op", end):
-            raise ValueError(f'mangler "{end}" i {self.text}')
+            raise ValueError(f'mangler "{end}"')
         return result
 
     def atom(self):
@@ -262,7 +269,7 @@ class _Parser:
         if kind == "unit":
             return quantity.create_quantity(1.0, value)
         if kind is None:
-            raise ValueError(f'udtrykket slutter for tidligt: "{self.text}"')
+            raise ValueError('udtrykket slutter for tidligt')
         raise ValueError(f'uventet "{value}" i {self.text}')
 
 def evaluate(equation,functions = None,bound = None):

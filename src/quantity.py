@@ -1,5 +1,4 @@
 import pandas as pd
-import utils
 import ast
 import re
 import math
@@ -110,7 +109,7 @@ def lookup_unit(name):
         if name.startswith(prefix) and base in unit_data and "^" not in base:
             data = unit_data[base]
             return {"factor": PREFIXES[prefix]*data["factor"],"base_units": data["base_units"]}
-    raise ValueError(f"ukendt enhed {name}")
+    raise ValueError(f"ukendt enhed {name}" if name.startswith("°") else f"ukendt variabel eller enhed {name}")
 
 
 def known_unit_names():
@@ -118,6 +117,16 @@ def known_unit_names():
     names = set(table)
     names.update(p + u for p in PREFIXES for u in table if "^" not in u)
     return list(names)
+
+def unit_text(units):
+    return str(quantity(1, {}, units)).partition(" ")[2] or "et tal uden enhed"
+
+def complex_text(v):
+    if abs(v.imag) <= 1e-12 * abs(v.real):
+        return f"{v.real}"
+    if abs(v.real) <= 1e-12 * abs(v.imag):
+        return f"{v.imag}ⅈ"
+    return f"({v.real}{v.imag:+}ⅈ)"
 
 class quantity:
     def __init__(self, value, dimension, current_units):
@@ -130,7 +139,7 @@ class quantity:
     def create_quantity(value, unit):
         current_units = {}
         flip = 1
-        for op, u, exp in re.findall(r"(/?)([^\W\d]+)(?:\^?(-?[\d.]+))?", unit):
+        for op, u, exp in re.findall(r"(/?)(°?[^\W\d]+)(?:\^?(-?[\d.]+))?", unit):
             if op:
                 flip = -1
             current_units[u] = current_units.get(u, 0) + float(exp or 1) * flip
@@ -144,7 +153,6 @@ class quantity:
 
 
 
-    # mulitiplication for  quantities
     def __mul__(self, other):
         value = self.value*other.value
 
@@ -164,7 +172,6 @@ class quantity:
 
         return quantity(value,quantity._clean(dimension),quantity._clean(units))
        
-    # divides quantities
     def __truediv__(self, other):
         value = self.value/other.value
         dimension = dict(self.dimension)
@@ -184,30 +191,27 @@ class quantity:
         return quantity(value,quantity._clean(dimension),quantity._clean(units))
        
 
-    # expoents for quanteties
     def __pow__(self, power):
         dimension = {dim: exp * power for dim, exp in self.dimension.items()}
         units = {unit: exp * power for unit, exp in self.current_units.items()}
         return quantity(self.value ** power, quantity._clean(dimension), quantity._clean(units))
-    # addition for quanteties
     def __add__(self, other):
         if self.dimension != other.dimension:
-            raise ValueError(f"man kan ikke lægge {self.current_units} sammen med {other.current_units}")
+            raise ValueError(f"man kan ikke lægge {unit_text(self.current_units)} sammen med {unit_text(other.current_units)}")
         other_value = (quantity.si_convert(other).value)/(quantity.si_convert(quantity(1, self.dimension, self.current_units)).value)
         value = self.value + other_value
 
         return quantity(value, self.dimension, self.current_units)
 
-    # subtraction for quantities
     def __sub__(self, other):
         if self.dimension != other.dimension:
-            raise ValueError(f"man kan ikke trække {other.current_units} fra {self.current_units}")
+            raise ValueError(f"man kan ikke trække {unit_text(other.current_units)} fra {unit_text(self.current_units)}")
         other_value = (quantity.si_convert(other).value)/(quantity.si_convert(quantity(1, self.dimension, self.current_units)).value)
         value = self.value - other_value
 
         return quantity(value, self.dimension, self.current_units)
-    # returns quantities as readeble data
     def __str__(self):
+        value = complex_text(self.value) if isinstance(self.value, complex) else self.value
         numerator = []
         denominator = []
         for unit, power in (self.current_units or {}).items():
@@ -223,8 +227,8 @@ class quantity:
         elif denominator:
             unit = f'1/{"*".join(denominator)}'
         else:
-            return f"{self.value}"
-        return f"{self.value} {unit}"
+            return f"{value}"
+        return f"{value} {unit}"
 
     def __repr__(self):
         return f"quantity(value={self.value!r}, dimension={self.dimension!r}, current_units={self.current_units!r})"
@@ -247,7 +251,7 @@ class quantity:
     def unit_convert(q, unit):
         target = quantity.create_quantity(1, unit)
         if q.dimension != target.dimension:
-            raise ValueError(f"kan ikke omregne {q.current_units} til {unit}")
+            raise ValueError(f"kan ikke omregne {unit_text(q.current_units)} til {unit}")
         value = quantity.si_convert(q).value / quantity.si_convert(target).value
         return quantity(value, q.dimension, target.current_units)
 

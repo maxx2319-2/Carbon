@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 import chem
+from quantity import quantity
 
 
 def test_periodic_table_is_complete():
@@ -38,7 +39,7 @@ def test_reaction_parser_keeps_charges():
 
 
 def test_reaction_parser_unknown_atom():
-    with pytest.raises(ValueError, match="Xx is not a valid atom"):
+    with pytest.raises(ValueError, match="Xx er ikke et gyldigt grundstof"):
         chem.reaction_parser("Xx + O2 -> XxO")
 
 
@@ -54,7 +55,7 @@ def test_get_coefficients():
 
 
 def test_get_coefficients_not_unique():
-    with pytest.raises(ValueError, match="cannot be balanced uniquely"):
+    with pytest.raises(ValueError, match="kan ikke afstemmes entydigt"):
         chem.get_coefficients(np.array([[1.0, -1.0, 0, 0], [0, 0, 1.0, -1.0]]))
 
 
@@ -142,16 +143,15 @@ def test_balance_reaction_bad_input(reaction):
 
 
 def test_balance_reaction_unknown_atom():
-    with pytest.raises(ValueError, match="Xx is not a valid atom"):
+    with pytest.raises(ValueError, match="Xx er ikke et gyldigt grundstof"):
         chem.balance_reaction("H2+O2->Xx")
 
 
 def test_balance_reaction_impossible():
-    with pytest.raises(ValueError, match="cannot be balanced uniquely"):
+    with pytest.raises(ValueError, match="kan ikke afstemmes"):
         chem.balance_reaction("H2->O2")
 
 
-@pytest.mark.xfail(reason="atoms inside parentheses are counted once and the number after ) is ignored")
 def test_balance_with_parentheses():
     assert chem.balance_reaction("Ca(OH)2+HCl->CaCl2+H2O") == "Ca(OH)2 + 2HCl -> CaCl2 + 2H2O"
 
@@ -164,15 +164,15 @@ def test_balance_ignores_typed_coefficients():
 # --- pH and pOH ---
 
 @pytest.mark.parametrize("acid, c, expected", [
-    ("4.76", "0.1", 2.883),         # weak acid
-    ("ethansyre", "0.1", 2.883),    # looked up in pKa_values
-    ("4.76", "1e-3", 3.909),
-    ("9.25", "0.1", 5.125),
-    ("0", "1", 0.209),
-    ("saltsyre", "0.1", 1.000),     # strong acid: pH = -log(c)
-    ("saltsyre", "0.01", 2.000),
-    ("hydrogeniodid", "0.1", 1.000),
-    ("-7", "0.1", 1.000),
+    ("4.76", 0.1, 2.883),         # weak acid
+    ("ethansyre", 0.1, 2.883),    # looked up in pKa_values
+    ("4.76", 1e-3, 3.909),
+    ("9.25", 0.1, 5.125),
+    ("0", 1, 0.209),
+    ("saltsyre", 0.1, 1.000),     # strong acid: pH = -log(c)
+    ("saltsyre", 0.01, 2.000),
+    ("hydrogeniodid", 0.1, 1.000),
+    ("-7", 0.1, 1.000),
 ])
 def test_pH(acid, c, expected):
     assert chem.pH(acid, c) == pytest.approx(expected, abs=0.001)
@@ -181,31 +181,31 @@ def test_pH(acid, c, expected):
 @pytest.mark.parametrize("name", list(chem.pKa_values))
 def test_every_named_acid_gives_a_sensible_pH(name):
     # 0.1 M of any acid: not more acidic than a strong acid, and still acidic
-    assert 0.99 < chem.pH(name, "0.1") < 7
+    assert 0.99 < chem.pH(name, 0.1) < 7
 
 
 def test_pH_unknown_acid():
     with pytest.raises(ValueError, match='ukendt syre "findesikke"'):
-        chem.pH("findesikke", "0.1")
+        chem.pH("findesikke", 0.1)
 
 
-@pytest.mark.parametrize("c", ["0", "-1"])
+@pytest.mark.parametrize("c", [0, -1])
 def test_pH_needs_positive_concentration(c):
     with pytest.raises(ValueError):
         chem.pH("4.76", c)
 
 
 def test_pOH():
-    assert chem.pOH("4.75", "0.1") == pytest.approx(2.878, abs=0.001)
+    assert chem.pOH("4.75", 0.1) == pytest.approx(2.878, abs=0.001)
 
 
 def test_pOH_uses_same_formula_as_pH():
-    assert chem.pOH("4.76", "0.1") == chem.pH("4.76", "0.1")
+    assert chem.pOH("4.76", 0.1) == chem.pH("4.76", 0.1)
 
 
 def test_pOH_unknown_base():
     with pytest.raises(ValueError, match='ukendt base "findesikke"'):
-        chem.pOH("findesikke", "0.1")
+        chem.pOH("findesikke", 0.1)
 
 
 @pytest.mark.parametrize("pH, h3o, oh", [
@@ -243,13 +243,16 @@ def test_puffer_needs_both_acid_and_base(syre, base):
     ("H2O", "H2O"),
     ("NaCl", "NaCl"),
     ("He", "He"),
-    ("", ""),
 ])
 def test_molecule_formula(formula, expected):
     assert chem.molecule_formula(formula) == expected
 
 
-@pytest.mark.xfail(reason="parentheses are ignored, so the 2 after (OH) is lost")
+def test_molecule_formula_empty_is_an_error():
+    with pytest.raises(ValueError):
+        chem.molecule_formula("")
+
+
 def test_molecule_formula_with_parentheses():
     assert chem.molecule_formula("Ca(OH)2") == "CaO2H2"
 
@@ -260,7 +263,7 @@ def test_elemental_analysis_glucose():
     assert empirical == "CH2O"
     assert molar_mass == pytest.approx(180.156, abs=0.01)
     assert atom_count == 24
-    assert procent == ["C: 25.0%", "H: 50.0%", "O: 25.0%"]
+    assert procent == ["C: 40.0%", "H: 6.71%", "O: 53.28%"]
     assert dbe == 1
 
 
@@ -349,12 +352,12 @@ def test_to_whole(nums, expected):
     (10, 12, 120.0),
 ])
 def test_procent(whole, part, expected):
-    assert chem.procent(whole, part) == expected
+    assert chem.procent(quantity(part, {}, {}), quantity(whole, {}, {})).value == expected
 
 
 def test_procent_of_zero():
     with pytest.raises(ZeroDivisionError):
-        chem.procent(0, 1)
+        chem.procent(quantity(1, {}, {}), quantity(0, {}, {}))
 
 
 @pytest.mark.parametrize("given, key, expected", [

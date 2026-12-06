@@ -31,6 +31,8 @@
     math-field.error { color: var(--error); }
     body.idle math-field {--caret-color: transparent; }
     #editor > * {counter-increment: line; position: relative;}
+    #editor > .out {counter-increment: none;}
+    #editor > .out::before {content: "";}
     #editor > math-field { width: max-content; min-width: 100%; }
     #editor > *::before {
         content: counter(line);
@@ -162,8 +164,11 @@
         ["\\mathit{m}_{p}", "m_p", "ProtonMass", "Protonmasse"],
         ["\\mathit{K}_{w}", "K_w", "WaterIonProduct", "Vandetsionprodukt"],
         ["\\mathit{V}_{m}", "V_m", "MolarVolume", "Molarvolumen"],
+        ["\\mathit{\\hbar}", "ħ", "ReducedPlanck", "ReduceretPlancks"],
+        ["\\imaginaryI", "i", "ImaginaryUnit", "Imaginær"],
     ];
     for (const [latex, symbol, ...names] of CONSTANTS) for (const name of names) { SYMBOLS.set(name, latex); SYMBOL_LABELS.set(name, symbol); }
+    const CONSTANT_RE = new RegExp(CONSTANTS.map(([latex]) => latex.replace(/[\\{}]/g, "\\$&")).join("|"), "g");
 
     const FUNCTIONS = ["Help", "Afstem","PHBeregning","POHBeregning","EnhedKonvertering","Loop","Analyse",
                     "BjerrumDiagram","UdbytteProcent","VolumenProcent","MasseProcent",
@@ -189,11 +194,10 @@
         chem: ["Afstem", "PHBeregning", "POHBeregning", "Analyse", "BjerrumDiagram", "Puffer", "pHTilKoncentration", "MængdeBeregning", "UdbytteProcent", "VolumenProcent", "MasseProcent", "EnhedKonvertering"],
         bio: ["DNATilPeptid", "RNATilPeptid", "MutationsAnalyse"],
     }   
-    const COLORS = { control: "#c77dff", solve: "#00d9ff", regression: "#5ffbf1", chem: "#06ffa5", bio: "#f78fb3", math: "#ff9e6d", number: "#ffd166", unit: "#b8f2e6", string: "#ff6ec7", comment: "#858585" };
+    const COLORS = { control: "#c77dff", solve: "#00d9ff", regression: "#5ffbf1", chem: "#06ffa5", bio: "#f78fb3", math: "#ff9e6d", number: "#ffd166", unit: "#b8f2e6", string: "#ff6ec7", comment: "#858585", constant: "#a594ff" };
     const wordColor = w => { const g = Object.keys(GROUPS).find(k => GROUPS[k].includes(w)); return g ? COLORS[g] : MATH.includes(w) ? COLORS.math : null; };
     const color = (c, x) => `\\textcolor{${c}}{${x}}`;
 
-    // index just after the {...} group that starts at i (handles nested braces)
     function groupEnd(s, i) {
         let depth = 0;
         for (let j = i; j < s.length; j++) {
@@ -204,7 +208,6 @@
         return s.length;
     }
 
-    // remove the colours and bold that highlight() adds, keeping everything inside them
     function strip(latex) {
         for (const [cmd, args] of [["\\textcolor", 2], ["\\colorbox", 2], ["\\mathbf", 1], ["\\bm", 1],["\\mathrm", 1]]) {
             let i;
@@ -219,15 +222,16 @@
         return latex;
     }
 
-    // add syntax colours to one line; only styles are added, so the cursor position stays the same
     function highlight(latex) {
+        latex = latex.replace(/\\sqrt(\d)/g, "\\sqrt{$1}").replace(/\\frac(\d)(\d)/g, "\\frac{$1}{$2}");
         const hash = latex.indexOf("\\#");
         if (hash !== -1) return (hash > 0 ? highlight(latex.slice(0, hash)) : "") + color(COLORS.comment, latex.slice(hash));
         latex = latex.replace(/\^\{\\prime\}(.*?)\^\{\\prime\}/g,
             (m, inner) => `^{\\prime}${inner ? color(COLORS.string, inner) : ""}^{\\prime}`);
-        latex = latex.replace(/\\(?:int|sum|prod|lim)(?![A-Za-z])|\\[A-Za-z]+(?:_\{?\d+)?|[A-Za-zæøåÆØÅ](?:_\{?)?\d+|\d+(?:\.\d+)?/g, t => /^\d/.test(t) ? color(COLORS.number, t) : t);
+        latex = latex.replace(/\}_\{?\d+|\\(?:int|sum|prod|lim)(?![A-Za-z])|\\[A-Za-z]+(?:_\{?\d+)?|[A-Za-zæøåÆØÅ](?:_\{?)?\d+|\d+(?:\.\d+)?/g, t => /^\d/.test(t) ? color(COLORS.number, t) : t);
         latex = latex.replace(/(?:\\left)?\\lbrack.*?(?:\\right)?\\rbrack/g, u => color(COLORS.unit, strip(u)));
         latex = latex.replace(MATH_CALL, f => color(COLORS.math, f));
+        latex = latex.replace(CONSTANT_RE, c => color(COLORS.constant, c));
 
         const m = latex.match(/^((?:[A-Za-zæøåÆØÅ]|\\_)+)(?=\\:|\\left\(|\(|$)/);
         if (m) {
@@ -265,7 +269,6 @@
         if (position !== undefined) mf.position = Math.min(position, mf.lastOffset);
     }
 
-    // recolour after every keystroke, keeping the cursor where it was
     function recolour(mf) {
         if (mf.recolouring) return;
         const raw = clean(mf, mf.value);
@@ -276,7 +279,6 @@
     const BOX = "\\placeholder{}";
 
 
-    // typing the letters "sqrt" turns them into a square root
     function makeSqrt(mf) {
         const before = strip(mf.getValue(0, mf.position, "latex"));
         if (!before.endsWith("sqrt")) return;
@@ -438,7 +440,7 @@
     }
 
     function renumberLoops() {
-        const all = [...editor.children];
+        const all = lines();
         for (const mf of lines()) {
             if (!mf.loop) continue;
             const [start,end,count] = mf.loop;
@@ -585,7 +587,9 @@
         e.stopPropagation();
         const mf = sel ? deleteSel() : e.currentTarget;
         const carbon = new DOMParser().parseFromString(e.clipboardData.getData("text/html"), "text/html").querySelector("pre[data-carbon-lines]");
-        const rows = carbon ? JSON.parse(carbon.dataset.carbonLines) : text.split("\n").map(raw => [raw.replace(/[\\%#&$\{\}]/g, c => c === "\\" ? "\\backslash " : "\\" + c)]);
+        let rows = null;
+        if (carbon) try { rows = JSON.parse(carbon.dataset.carbonLines); } catch {}
+        if (!Array.isArray(rows) || !rows.length || !rows.every(Array.isArray)) rows = text.split("\n").map(raw => [raw.replace(/[\\%#&$\{\}]/g, c => c === "\\" ? "\\backslash " : "\\" + c)]);
         const plain = row => !["section", "picture", "pagebreak"].includes(row[1]);
         for (const i of [0, rows.length - 1]) if (!rows[i][0] && rows[i][1] !== "pagebreak") rows[i] = [""];
         const mode = modeOf(mf);
@@ -730,15 +734,24 @@
         to.push(snapshot());
         hideSuggest();
         const all = lines();
+        const same = (mf, i) => rawOf(mf) === s.raws[i] && modeOf(mf) === s.modes[i] && mf.style.fontSize === s.sizes[i];
+        let d = 0;
+        while (d < all.length && d < s.raws.length && same(all[d], d)) d++;
         while (all.length > s.raws.length) {
-            const mf = all.pop();
+            const [mf] = all.splice(d, 1);
             clearOutput(mf);
             mf.remove();
         }
-        while (all.length < s.raws.length) all.push(newLine());
+        while (all.length < s.raws.length) {
+            let anchor = all[d - 1] ?? null;
+            while (anchor && isOut(anchor.nextElementSibling)) anchor = anchor.nextElementSibling;
+            const mf = newLine(anchor);
+            if (!anchor && all[0]) all[0].before(mf);
+            all.splice(d, 0, mf);
+        }
         all.forEach((mf,i) =>{
             if (s.depths[i]) mf.dataset.depth = s.depths[i]; else delete mf.dataset.depth;
-            if (rawOf(mf) === s.raws[i] && modeOf(mf) === s.modes[i] && mf.style.fontSize === s.sizes[i]) return;
+            if (same(mf, i)) return;
             clearOutput(mf);
             applyMode(mf, s.modes[i]);
             mf.style.fontSize = s.sizes[i];
@@ -850,7 +863,6 @@
             return;
         }
         if (e.key === "Enter") {
-            // split the line at the cursor, like a normal text editor
             stop();
             clearOutput(mf);
             const style = text ? caretStyle(mf) : mf.textStyle;
@@ -873,7 +885,6 @@
 
         if (e.key === "Backspace" && atStart && prev && ["picture", "pagebreak"].includes(modeOf(prev))) { stop(); if (!mf.lastOffset) { clearOutput(mf); mf.remove(); } prev.focus(); record(); return; }
         if (e.key === "Backspace" && atStart && prev) {
-            // join this line onto the end of the previous one
             stop();
             clearOutput(prev);
             clearOutput(mf);
@@ -900,7 +911,6 @@
         if (!text && e.key === "{") { stop(); mf.executeCommand(["insert", "\\left\\lbrace#?\\right\\rbrace"]); return; }
     }
 
-    // clicking the empty space below the text continues at the end, like one big text area
     editor.addEventListener("mousedown", e => {
         if (e.target !== editor || e.offsetX >= editor.clientWidth) return;
         e.preventDefault();
@@ -1241,13 +1251,13 @@
     editor.addEventListener("focusin", e => { if (e.target.classList?.contains("folded")) focusLine(headerOf(e.target)); });
 
 
-    // rows: [["code" | "result" | "error", latex], ...] in document order
     function showOutput(rows,all) {
         
         lines().forEach(clearOutput)
         let k = 0, anchor = lines().at(-1), owner = anchor, n = 0;
         for (const [kind, latex, print, size] of rows) {
             if (kind ==="code") {anchor = owner = all[k++]; n = 0; continue; }
+            if (!owner.isConnected) continue;
 
             let el;
             if (kind ==="image") {
@@ -1387,6 +1397,7 @@
     }
 
     const SAFE_JS = /^(?:\s|x|Math\.(?:abs|acosh?|asinh?|atan2?|atanh|cbrt|ceil|cosh?|exp|floor|log|max|min|pow|sign|sinh?|sqrt|tanh?|E|PI)\b|\d+(?:\.\d+)?(?:e[+-]?\d+)?(?![\d.])|[-+*/%(),?:]|[<>]=?|[=!]=|&&|\|\||!)*$/;
+    Object.freeze(Math);
     const safePlot = raw => { try { return JSON.parse(raw).functions.every(f => SAFE_JS.test(f.js)); } catch { return false; } };
 
 

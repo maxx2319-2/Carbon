@@ -13,7 +13,7 @@ def point_mutation(seq, base_nr, new):
 def insertion(seq, base_nr, bases):
     # cut to the same length, since mutation_analyse needs two equally long strands
     i = base_nr - 1
-    return (seq[:i] + bases + seq[i:])[:len(seq)]
+    return seq[:i] + bases + seq[i:]
 
 
 # --- codon tables ---
@@ -56,16 +56,16 @@ def test_DNA_to_peptide(seq, expected):
 
 @pytest.mark.parametrize("seq", ["ATGA", "ATG AA A", "ATGAAAT"])
 def test_DNA_wrong_length(seq):
-    assert biotek.DNA_to_peptide(seq) == "Error codon længder er ikke rigtige"
+    assert biotek.DNA_to_peptide(seq) == "Error: kodon længder er ikke rigtige"
 
 
 @pytest.mark.parametrize("seq, bad", [
-    ("XYZ", "['XYZ']"),
-    ("ATGXXX", "['XXX']"),
-    ("AUG", "['AUG']"),     # RNA given to the DNA function
+    ("XYZ", "XYZ"),
+    ("ATGXXX", "XXX"),
+    ("AUG", "AUG"),     # RNA given to the DNA function
 ])
 def test_DNA_unknown_codon(seq, bad):
-    assert biotek.DNA_to_peptide(seq) == f"Error ukendt codon {bad}"
+    assert biotek.DNA_to_peptide(seq) == f"Error: ukendt kodon {bad}"
 
 
 @pytest.mark.parametrize("seq, expected", [
@@ -79,11 +79,11 @@ def test_RNA_to_peptide(seq, expected):
 
 
 def test_RNA_wrong_length():
-    assert biotek.RNA_to_peptide("AUGA") == "Error codon længder er ikke rigtige"
+    assert biotek.RNA_to_peptide("AUGA") == "Error: kodon længder er ikke rigtige"
 
 
 def test_RNA_unknown_codon():
-    assert biotek.RNA_to_peptide("ATG") == "Error ukendt codon ['ATG']"
+    assert biotek.RNA_to_peptide("ATG") == "Error: ukendt kodon ATG"
 
 
 def test_DNA_and_RNA_give_same_peptide():
@@ -93,51 +93,49 @@ def test_DNA_and_RNA_give_same_peptide():
 # --- mutation analysis ---
 
 def test_no_mutation():
-    assert biotek.mutation_analyse(HEALTHY, HEALTHY, "DNA") == ["Ingen mutation begge strenge er det samme"]
+    assert biotek.mutation_analyse(HEALTHY, HEALTHY) == ["Ingen mutation, begge strenge er det samme"]
 
 
 @pytest.mark.parametrize("base_nr, new, expected", [
     (6, "T", "Tavs mutation ved base nr 6"),            # GCC -> GCT, still Ala
-    (7, "C", "Missense mutation ved base nr 7"),        # ATT -> CTT, Ile -> Leu
-    (25, "T", "Nonsense mutation ved base nr 25"),      # AAG -> TAG, Lys -> Stop
+    (7, "C", "Missensmutation ved base nr 7"),        # ATT -> CTT, Ile -> Leu
+    (25, "T", "Nonsensmutation ved base nr 25"),      # AAG -> TAG, Lys -> Stop
     (36, "T", "Tavs mutation ved base nr 36"),          # CGA -> CGT, last base
 ])
 def test_point_mutation(base_nr, new, expected):
-    assert biotek.mutation_analyse(HEALTHY, point_mutation(HEALTHY, base_nr, new), "DNA") == [expected]
+    assert biotek.mutation_analyse(HEALTHY, point_mutation(HEALTHY, base_nr, new)) == [expected]
 
 
 def test_two_point_mutations():
     mutated = point_mutation(point_mutation(HEALTHY, 6, "T"), 7, "C")
-    assert biotek.mutation_analyse(HEALTHY, mutated, "DNA") == [
+    assert biotek.mutation_analyse(HEALTHY, mutated) == [
         "Tavs mutation ved base nr 6",
-        "Missense mutation ved base nr 7",
+        "Missensmutation ved base nr 7",
     ]
 
 
 def test_point_mutation_in_RNA():
     rna = HEALTHY.replace("T", "U")
-    assert biotek.mutation_analyse(rna, point_mutation(rna, 7, "C"), "RNA") == ["Missense mutation ved base nr 7"]
+    assert biotek.mutation_analyse(rna, point_mutation(rna, 7, "C")) == ["Missensmutation ved base nr 7"]
 
 
 @pytest.mark.parametrize("bases, expected", [
-    ("T", "Frameshift mutation. Forskydning på 1 base ved base nr 10"),
-    ("TT", "Frameshift mutation. Forskydning på 2 baser ved base nr 10"),
-    ("TTT", "In frame mutation. Forskydning på 3 baser ved base nr 10"),
+    ("T", "Insertion af 1 base ved base nr 10. Frameshift mutation"),
+    ("TT", "Insertion af 2 baser ved base nr 10. Frameshift mutation"),
+    ("TTT", "Insertion af 3 baser ved base nr 10. In frame mutation"),
 ])
 def test_insertion(bases, expected):
-    assert biotek.mutation_analyse(HEALTHY, insertion(HEALTHY, 10, bases), "DNA") == [expected]
+    assert biotek.mutation_analyse(HEALTHY, insertion(HEALTHY, 10, bases)) == [expected]
 
 
 def test_deletion_is_frameshift():
-    deleted = HEALTHY[:9] + HEALTHY[10:] + "A"
-    [result] = biotek.mutation_analyse(HEALTHY, deleted, "DNA")
-    assert result.startswith("Frameshift mutation.")
-    assert result.endswith("ved base nr 10")
+    deleted = HEALTHY[:9] + HEALTHY[10:]
+    assert biotek.mutation_analyse(HEALTHY, deleted) == ["Deletion af 1 base ved base nr 10. Frameshift mutation"]
 
 
-def test_mutation_analyse_needs_same_length():
-    with pytest.raises(ValueError, match="same length"):
-        biotek.mutation_analyse("ATG", "ATGA", "DNA")
+def test_mutation_analyse_needs_whole_codons():
+    with pytest.raises(ValueError, match="går ikke op i 3"):
+        biotek.mutation_analyse("ATGA", "ATGC")
 
 
 # --- pedigree ---

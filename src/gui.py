@@ -794,6 +794,10 @@ CONSTANT_LATEX = {
     r"\mathit{m}_{p}": "𝑝",
     r"\mathit{K}_{w}": "𝐾",
     r"\mathit{V}_{m}": "𝑉",
+    r"\mathit{\hbar}": "ħ",
+    r"\imaginaryI": "ⅈ",
+
+
 }
 
 
@@ -937,10 +941,9 @@ def calculus_to_calc(s):
 
 def Latex_to_calc(s: str) -> str:
     s = s.replace(r"\placeholder{}", "")
-    s = s.replace(r"\_", "\x00")  # a typed underscore, not a subscript
+    s = s.replace(r"\_", "\x00")
     s = re.sub(r"\\rightleftharpoons(?![A-Za-z])\s*", "<->", s)
     s = re.sub(r"\\(to|rightarrow|longrightarrow)(?![A-Za-z])\s*", "->", s)
-    s = s.replace(r"\left", "").replace(r"\right", "")
     s = s.replace(r"\left", "").replace(r"\right", "")
     for latex, char in CONSTANT_LATEX.items():
         s = s.replace(latex, f" {char} ")
@@ -967,6 +970,7 @@ def Latex_to_calc(s: str) -> str:
     s = re.sub(r"\\mu\s*", "µ", s)
     s = re.sub(r"\\(" + "|".join(GREEK) + r")(?![A-Za-z])", lambda m: GREEK[m.group(1)], s)
     s = s.replace(r"\%", "%")
+    s = s.replace(r"\$", "$").replace(r"\&", "&")
     s = s.replace(r"\infty", "oo")
 
     s = calculus_to_calc(s)
@@ -978,10 +982,10 @@ def Latex_to_calc(s: str) -> str:
         s = re.sub(r"\\textcolor\{[^{}]*\}\{([^{}]*)\}", r"\1", s)
         s = re.sub(r"\\(?:mathrm|mathbf|text|operatorname)\{([^{}]*)\}", r"\1", s)
         s = re.sub(r"\\(?:vec|overrightarrow)\{([^{}]*)\}", lambda m: m.group(1) + "\x00vec", s)
-        s = re.sub(r"\\frac\s*([^\s{}\\\[\]])", r"\\frac{\1}", s)  # short form: \frac12
+        s = re.sub(r"\\frac\s*([^\s{}\\\[\]])", r"\\frac{\1}", s)
         s = re.sub(
             r"\\frac\{([^{}]*)\}\s*([^\s{}\\])", r"\\frac{\1}{\2}", s
-        )  # \frac{x}2
+        )
         s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"((\1)/(\2))", s)
         s = re.sub(r"\\sqrt\s*([^\s{}\\])", r"\\sqrt{\1}", s)
         s = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", s)
@@ -1002,7 +1006,7 @@ def Latex_to_calc(s: str) -> str:
     s = re.sub(r"\^(\w)", r"^\1", s)
 
     s = re.sub(r"\[\s+", "[", s)
-    s = re.sub(r"\s+\]", "]", s)  #
+    s = re.sub(r"(?<!\s)\s+\]", "]", s)
     s = re.sub(r"\]{2,}", "]", s)
     s = re.sub(
         r"\[([^\]]*)\]",
@@ -1161,6 +1165,8 @@ class _InterpreterBridge(QObject):
             rows.append(["code", latex])
             value = result.get(i, "")
             values = value if isinstance(value, list) else [value]
+            exports = [v for v in values if isinstance(v, chem.BjerrumExport)]
+            values = [v for v in values if not isinstance(v, chem.BjerrumExport)] + exports[-1:]
             if len(values) > MAX_LOOP_ROWS:
                 rows.append(["result", r"\Rightarrow\:" + latex_text(f"... {len(values) - MAX_LOOP_ROWS} resultater skjult")])
                 values = values[-MAX_LOOP_ROWS:]
@@ -1168,6 +1174,10 @@ class _InterpreterBridge(QObject):
                 try:
                     if isinstance(value, chem.BjerrumExport):
                         rows.append(["bjerrum", json.dumps(value.pks)])
+                        continue
+
+                    if isinstance(value, interpreter.Text):
+                        rows.append(["result", r"\Rightarrow\:" + latex_text(value)])
                         continue
 
                     if isinstance(value, Vector):
@@ -3577,10 +3587,12 @@ class MainWindow(QMainWindow):
                 ("π", r"\pi", "Pi"),
                 ("e", r"\exponentialE", "Eulers tal"),
                 ("∞", r"\infty", "Uendelig"),
+                ("i", r"\imaginaryI", "Imaginær enhed"),
                 ("c", r"\mathit{c}", "Lyshastighed"),
                 ("g", r"\mathit{g}", "Tyngdeacceleration"),
                 ("G", r"\mathit{G}", "Gravitationskonstant"),
                 ("h", r"\mathit{h}", "Plancks konstant"),
+                ("ħ",r"\mathit{\hbar}", "Reduceret Plancks konstant"),
                 ("q<sub>e</sub>", r"\mathit{e}", "Elementarladning"),
                 ("k<sub>B</sub>", r"\mathit{k}_{B}", "Boltzmanns konstant"),
                 ("N<sub>A</sub>", r"\mathit{N}_{A}", "Avogadros tal"),
@@ -4349,7 +4361,7 @@ class MainWindow(QMainWindow):
                     raise OSError("PDF'en kunne ikke genereres")
                 Path(path).write_bytes(data.data())
             except OSError as e:
-                QMessageBox.warning(self, "Eksportér PDF", f"Filen kunne ikke gemmes:\n{e}")
+                QMessageBox.warning(self, "Eksportér som PDF", f"Filen kunne ikke gemmes:\n{e}")
         layout = QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Portrait, QMarginsF(15, 15, 15, 15), QPageLayout.Millimeter)
         view.page().setBackgroundColor(Qt.white)
         view.page().runJavaScript(f"preparePrint({json.dumps(name)}, {json.dumps(creator)})", 0, lambda _: view.page().printToPdf(write, layout))
@@ -4466,8 +4478,8 @@ class MainWindow(QMainWindow):
             rows = json.loads(Path(path).read_text(encoding="utf-8"))["rows"]
             if not isinstance(rows, list) or not all(isinstance(r, list) and 2 <= len(r) <= 4 and all(isinstance(x, str) for x in r) for r in rows):
                 raise ValueError
-        except(OSError, UnicodeError, ValueError, KeyError, TypeError):
-            QMessageBox.warning(self, "åbn regneark","filen kunne ikke åbnes. Den er måske corrupted")
+        except(OSError, UnicodeError, ValueError, KeyError, TypeError, RecursionError):
+            QMessageBox.warning(self, "Åbn regneark", "Filen kunne ikke åbnes. Den er måske beskadiget.")
             return
         current = self.interpreter_view
         if view is None and not current.property("path") and not current.property("dirty"):

@@ -5,23 +5,20 @@ from quantity import quantity,SI_TO_DIMENSION, DIMENSION_TO_SI
 import re
 import biotek
 import json
-import math
 import sympy 
 import keyword
 from mat import Vector
 from sympy import simplify
 import numpy as np
-from matplotlib.figure import Figure
 import multiprocessing
 from multiprocessing.pool import ThreadPool
 
 from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication, convert_xor, split_symbols, split_symbols_custom
 
 from types import SimpleNamespace
-from chem import pKa_values,pKb_values
+from chem import pKa_values
 
 from path import resource_path
-from pathlib import Path
 
 DIMENSION_SYMBOLS = {d: sympy.Symbol(f"[{d}]", positive=True) for d in SI_TO_DIMENSION.values()}
 
@@ -35,7 +32,7 @@ with open(resource_path("config.json")) as f:
 
 
 def round_quantity(quant,inputs):
-    value = utils.significant_figures(quant.value,inputs)
+    value = utils.format_significant_figures(quant.value,inputs)
     return quantity(value,quant.dimension,quant.current_units)
 
 def _Quantity_to_Sympy_Bridge(q):
@@ -125,16 +122,20 @@ def safe_parse(text, local_dict, transformations=TRANSFORMATIONS):
             raise ValueError(f'Ukendt funktion "{name}"')
 
     for char, (number,_) in parser.CONSTANTS.items():
-        if char not in ("π", "ℯ", "oo"):
+        if char not in ("π", "ℯ", "oo", "ⅈ"):
             text = text.replace(char, f"{number}")
     
     
-    return parse_expr(text.replace("ℯ", "Exp(1)"), local_dict=local_dict, global_dict=SAFE_GLOBALS, transformations=transformations)
+    return parse_expr(text.replace("ℯ", "Exp(1)").replace("ⅈ", "sqrt(-1)"), local_dict=local_dict, global_dict=SAFE_GLOBALS, transformations=transformations)
 
 def quantity_expr(text):
     number,_,unit = text.partition(" ")
     top,_, bottom = unit.partition("/")
     return "(" + number + ("" if top in ("", "1") else " " + top) + (f"/({bottom}))" if bottom else ")")
+
+
+class Text(str):
+    pass
 
 
 class Variables:
@@ -195,14 +196,14 @@ class EV:
         ]
 
         self.error_text = {
-            "Help" : "Help() or Help(function)",
+            "Help" : "Help() eller Help(funktion)",
             "Afstem": "Afstem(reaktion,opløsning(syre,base eller ingenting))",
             "PHBeregning": "PHBeregning(pKs eller syre/basenavn,Koncentration)",
             "POHBeregning": "POHBeregning(pKb eller syre/base navn,Koncentration)",
             "EnhedKonvertering": 'EnhedKonvertering(Mængde,ny Enhed eller "SI" for SI-enhed)',
             "Loop": "Loop(startlinje,slutlinje,antal gange)",
             "Analyse": "Analyse(molekyle)",
-            "BjerrumDiagram": "Bjerrumdiagram(pKs1,pKs2,...)",
+            "BjerrumDiagram": "BjerrumDiagram(pKs1,pKs2,...)",
             "UdbytteProcent":"UdbytteProcent(Praktisk,Teoretisk)" ,
             "VolumenProcent":"VolumenProcent(Praktisk,Teoretisk)",
             "MasseProcent":"MasseProcent(Praktisk,Teoretisk)",
@@ -213,8 +214,8 @@ class EV:
             "Puffer" : "Puffer(Syre koncentration,Base koncentration, pKs)",
             "pHTilKoncentration" : "pHTilKoncentration(pH)",
             "Løs" : "Løs(ligning, evt Interval = (start, slut))",
-            "Plot" : "Plot(function 1,function 2,...,Interval = (x start , x slut) )",
-            "NumeriskLøs" : "NumeriskLøs(function, variabel, evt gæt)",
+            "Plot" : "Plot(funktion 1,funktion 2,...,Interval = (x start , x slut) )",
+            "NumeriskLøs" : "NumeriskLøs(funktion, variabel, evt gæt)",
             "SystemLøs" : "SystemLøs(ligning 1,ligning 2,ligning... , Variabler = (x, y, ...), evt StartGæt = (1, 1, ...), evt Interval = (start, slut))",
             "Simplificer" : "Simplificer(x)",
             "Regression" : "Regression(funktion af x, {x værdier}, {y værdier})",
@@ -227,7 +228,7 @@ class EV:
         }
 
         self.help_text = {
-            "Help": "Help() eller Help(funktion)\nViser alle funktioner, eller hjælp til én funktion.\nEks: Help(pH) ",
+            "Help": "Help() eller Help(funktion)\nViser alle funktioner, eller hjælp til én funktion.\nEks: Help(PHBeregning) ",
             "Afstem": "Afstem(reaktion, opløsning)\nAfstemmer en reaktion. Opløsning er syre, base eller udeladt.\nEks: Afstem(H2 + O2 -> H2O) ",
             "PHBeregning": "PHBeregning(pKs eller syrenavn eller basenavn, koncentration)\nBeregner pH for en syre eller base.\nEks: PHBeregning(4.76, 0.10) ",
             "POHBeregning": "POHBeregning(pKb eller basenavn eller syrenavn, koncentration)\nBeregner pOH for en base eller syre.\nEks: POHBeregning(4.75, 0.10) ",
@@ -245,7 +246,7 @@ class EV:
             "Puffer": "Puffer(syrekoncentration, basekoncentration, pKs)\nBeregner pH i en puffer med pufferligningen.\nEks: Puffer(0.10, 0.10, 4.76) ",
             "pHTilKoncentration": "pHTilKoncentration(pH)\nBeregner [H3O+] og [OH-] ud fra pH.\nEks: pHTilKoncentration(3.5) ",
             "Løs": "Løs(ligning, Interval = (start, slut))\nLøser en ligning. Kan ikke tage imod enheder. Interval er valgfrit og finder alle løsninger i intervallet numerisk.\nEks: Løs(x^2 = 4) ",
-            "Plot": "Plot(funktion 1, funktion 2, ..., Interval = (x start, x slut))\nTegner en eller flere funktioner. Interval er valgfrit.\nEks: PlotFunktion(x^2, Sin(x), Interval=(-5,5)) ",
+            "Plot": "Plot(funktion 1, funktion 2, ..., Interval = (x start, x slut))\nTegner en eller flere funktioner. Interval er valgfrit.\nEks: Plot(x^2, Sin(x), Interval=(-5,5)) ",
             "NumeriskLøs": "NumeriskLøs(funktion, Variabel = x, StartGæt = 1)\nLøser en ligning numerisk ud fra et startgæt. StartGæt er valgfrit.\nEks: NumeriskLøs(Cos(x) = x, Variabel = x, StartGæt = 10) ",
             "SystemLøs": "SystemLøs(ligning 1, ligning 2, ..., Variabler = (x, y, ...), StartGæt = (1, 1, ...), Interval = (start, slut))\nLøser et ligningssystem med flere ubekendte. StartGæt er valgfrit og bruges, når systemet skal løses numerisk. Interval er valgfrit og finder alle løsninger, hvor den første variabel ligger i intervallet.\nEks: SystemLøs(x + y = 10, x - y = 2, Variabler = (x, y)) ",
             "Simplificer": "Simplificer(udtryk)\nUdregner et udtryk med kvadratrødder, brøker osv. til et decimaltal.\nEks: Simplificer(sqrt(12) + sqrt(27)) ",
@@ -294,6 +295,7 @@ class EV:
         skip = []
 
         for n, line in enumerate(lines):
+            line = line.split("#", 1)[0]
             line = re.sub(r"(\d)\s+\[", r"\1[", line)
             call = re.fullmatch(r"\s*(\w+)\((.*)\)\s*", line)
             if call and call.group(1) == "Loop":
@@ -322,8 +324,6 @@ class EV:
         args.append(input[start:])
 
         return args
-
-    equation_simlify = lambda x: simplify(parse_expr(x))
 
     def ev(self, s):
         output = {}
@@ -368,15 +368,20 @@ class EV:
                             l1 = int(l1)
                             l2 = int(l2)
                             count = int(count)
-                            if count == 0: raise ValueError("do kan ikke loop 0 gange")
+                            if count == 0: raise ValueError("Du kan ikke køre et loop 0 gange")
                             if count > 10000: raise ValueError("loop kan højst køre 10000 gange")
 
 
                             if l1 < 1 or l1 > l2 or l1 - 1 <= pc < l2:
                                 raise ValueError("Kan ikke have loop inde i sig selv")
+                            if any(re.match(r"\s*Loop\(", l) for l in lines[l1 - 1 : l2]):
+                                raise ValueError("Et loop kan ikke ligge inde i et andet loop")
 
                             temp_interpreter = EV()
                             temp_interpreter.variables = dict(self.variables)
+                            temp_interpreter.custom_funcsions = self.custom_funcsions
+                            temp_interpreter.custom_exprs = self.custom_exprs
+                            users_i = self.variables.get("i")
                             temp_lines = "\n".join(lines[l1 - 1 : l2])
                             results = []
                             for i in range(count):
@@ -391,6 +396,8 @@ class EV:
                                 for k, v in temp_interpreter.variables.items()
                                 if k != "i"
                             }
+                            if users_i is not None:
+                                self.variables["i"] = users_i
                             self._invalidate_pattern()
 
                             output[pc] = results
@@ -433,7 +440,6 @@ class EV:
                             pc += 1
 
                         case 'NumeriskLøs':
-                            #Does not include system of equations
                             if len(args) < 2:
                                 raise ValueError(self.error_text["NumeriskLøs"])
                             guess = 1
@@ -472,9 +478,9 @@ class EV:
                             for part in args:
                                 if "Variabler" in part:
                                     _,v = part.split("=")
-                                    if "(" not in v or ")" not in v:
+                                    if not ("(" in v and ")" in v or "{" in v and "}" in v):
                                         raise ValueError(self.error_text["SystemLøs"])
-                                    variables = v.strip().strip("(").strip(")")
+                                    variables = v.strip().strip("({").strip(")}")
                                     variables = [sympy.Symbol(part.strip()) for part in variables.split(",")]
 
                                 elif "StartGæt" in part:
@@ -516,7 +522,7 @@ class EV:
                         case 'Simplificer':
                             if len(args) != 1:
                                 raise ValueError(self.error_text["Simplificer"])
-                            output[pc] = round(sympy.N(simplify(self.prep_sympy(args[0]))),config.rounding_decimals)
+                            output[pc] = sympy.N(simplify(self.prep_sympy(args[0])))
                             pc +=1
 
                             
@@ -541,10 +547,12 @@ class EV:
                                         raise ValueError(self.error_text["Plot"])
                                     start,end = interval.split(",")
                                     if start == "" or end == "":
-                                        raise ValueError(self.error_text["PlotF"])
+                                        raise ValueError(self.error_text["Plot"])
                                     start = self.input_prep(start).value
                                     end = self.input_prep(end).value
-                                else: 
+                                    if start >= end:
+                                        raise ValueError(self.error_text["Plot"])
+                                else:
                                     functions.append(self.prep_sympy(part))
                             if start is not None:
                                  output[pc] = utils.FunctionPlot(functions,start,end)
@@ -639,7 +647,7 @@ class EV:
                             xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[0]).strip().strip("{}").split(",")]
                             ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
 
-                            expr = self.prep_sympy("c/(1+aE^(-bx))")
+                            expr = self.prep_sympy("c/(1+a*Exp(-bx))")
                             x = sympy.Symbol("x")
                             params = sorted(expr.free_symbols - {x}, key=str)
 
@@ -787,6 +795,8 @@ class EV:
                                 raise ValueError(f"ingen pKs-værdier: {self.error_text["BjerrumDiagram"]}")
 
                             pks_values = [float(x) for x in pks_values]
+                            if not np.isfinite(pks_values).all():
+                                raise ValueError("pKs-værdierne skal være endelige tal")
 
                             if inline:
                                 output[pc] = chem.bjerrum_figure(pks_values)
@@ -956,7 +966,7 @@ class EV:
                                 raise ValueError(self.error_text["pHTilKoncentration"])
 
                             h3o, oh = chem.pH_to_concentration(self.input_prep(input).value)
-                            sig = [self.prep_ev(input)]
+                            sig = ["1" * max(len(self.prep_ev(input).strip("() ").partition(".")[2]), 1)]
                             output[pc] = f"[H3O+]: {utils.significant_figures(h3o, sig)} mol/l\n[OH-]: {utils.significant_figures(oh, sig)} mol/l"
 
                             pc += 1
@@ -984,7 +994,7 @@ class EV:
                             if a not in self.variables:
                                 raise ValueError(f'Ukendt variabel {a}')
 
-                            self.variables[a] = to_variable(parser.evaluate(self.prep_ev(f"{a}+({b})")))
+                            self.variables[a] = to_variable(parser.evaluate(self.prep_ev(f"{a}+({b})"), self.custom_funcsions))
                             output[pc] = self.variables[a].value
                             pc +=1
 
@@ -993,7 +1003,7 @@ class EV:
                             if a not in self.variables:
                                 raise ValueError(f'Ukendt variabel {a}')
 
-                            self.variables[a] = to_variable(parser.evaluate(self.prep_ev(f"{a}-({b})")))
+                            self.variables[a] = to_variable(parser.evaluate(self.prep_ev(f"{a}-({b})"), self.custom_funcsions))
                             output[pc] = self.variables[a].value
                             pc +=1
 
@@ -1045,7 +1055,7 @@ class EV:
                             else:
                                 self.variables[a] = to_variable(parser.evaluate(self.prep_ev(b),self.custom_funcsions))
                             self._invalidate_pattern()
-                            output[pc] = self.variables[a].value
+                            output[pc] = Text(self.variables[a].value) if self.variables[a].var_type == "str" else self.variables[a].value
                             pc += 1
        
                         elif re.search(r"(?<![A-Za-z])(integrate|diff|limit|summation)\(", line):
@@ -1066,9 +1076,14 @@ class EV:
                             r = parser.evaluate(self.prep_ev(line),self.custom_funcsions)
                             output[pc] = r if isinstance(r, Vector) else quantity.simplify_units(r)
                             pc += 1
+                    except RecursionError:
+                        raise
                     except Exception as e:
                         raise ValueError(e)
 
+            except RecursionError:
+                output[pc] = "Error: Udtrykket er for dybt nestet"
+                pc += 1
             except Exception as e:
                 output[pc] = f"Error: {e}"
                 pc += 1
@@ -1082,7 +1097,7 @@ class EV:
             if self.variables:
                 names = sorted(self.variables, key=len, reverse=True)
                 self._pattern = re.compile(
-                    r"(?<![A-Za-zæøåÆØÅ_])(" + "|".join(re.escape(n) for n in names) + r")(?!\w)"
+                    r"(?<![A-Za-zæøåÆØÅ_])(?<!\d(?=[eE][+-]?\d))(" + "|".join(re.escape(n) for n in names) + r")(?!\w)"
                 )
             else:
                 self._pattern = None
@@ -1093,7 +1108,7 @@ class EV:
         expr = str(expr)
         pattern = self._get_pattern()
         if pattern:
-            parts = re.split(r"(\[[^\]]*\])", expr)  # bracket parts land on odd indexes
+            parts = re.split(r"(\[[^\]]*\])", expr)
             for i in range(0, len(parts), 2):
                 parts[i] = pattern.sub(
                     lambda m: quantity_expr(self.variables[m.group(0)].value)
@@ -1111,7 +1126,8 @@ class EV:
             name= f"Qenh{len(names)}"
             names[name] = _Quantity_to_Sympy_Bridge(q)
             return f"({name})"
-        text = re.sub(r"(\d+(?:\.\d+)?)\[([^\]]*)\]", lambda m: add(quantity.create_quantity(float(m[1]), m[2])), text)
+        text = re.sub(r"(?<![\d.^-])(\d+(?:\.\d+)?)\[([^\]]*)\]", lambda m: add(quantity.create_quantity(float(m[1]), m[2])), text)
+        text = re.sub(r"\[([^\]]*)\]", lambda m: "*" + add(quantity.create_quantity(1.0, m[1])), text)
         for char, (number, unit) in parser.CONSTANTS.items():
             if char not in ("π", "ℯ", "oo") and char in text:
                 text = text.replace(char, add(quantity.create_quantity(number, unit)))
@@ -1199,17 +1215,3 @@ class EV:
                         found.append(solution)
             return sorted(found, key = lambda s: s[first])
         raise ValueError("Kan ikke søge i et interval her. Brug StartGæt i stedet")
-
-    def unit_bracket_strip(self, val):
-        match = re.match(r"([^\[]+)\[([^\]]+)\]", val)
-        if not match:
-            raise ValueError(f"Kunne ikke læse værdi/enhed: {val!r}")
-
-        num_str, unit = match.group(1), match.group(2)
-
-        if "," in num_str:
-            raise ValueError("Brug punktum som decimal tal ikke komma")
-
-        value = float(num_str)
-
-        return value, unit
