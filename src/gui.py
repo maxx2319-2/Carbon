@@ -1203,7 +1203,7 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, dict):
-                        rows.append(["result", r"\Rightarrow\:" + r",\ ".join(f"{sympy.latex(k)} = {calc_to_latex(v) if isinstance(v, sympy.Float) else sympy.latex(v)}" for k, v in value.items())])
+                        rows.append(["result", r"\Rightarrow\:" + r",\ ".join(f"{sympy.latex(k)} = {calc_to_latex(v) if isinstance(v, (sympy.Float, quantity.quantity)) else sympy.latex(v)}" for k, v in value.items())])
                         continue
 
                     if isinstance(value, sympy.Basic) and not isinstance(value, sympy.Float):
