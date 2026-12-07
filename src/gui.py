@@ -42,6 +42,8 @@ from PySide6.QtWidgets import (
     QGraphicsScene,
     QGraphicsEllipseItem,
     QGraphicsRectItem,
+    QGraphicsItem,
+    QGraphicsPathItem,
     QDialog,
     QMessageBox,
     QScrollArea,
@@ -57,6 +59,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QStyle,
     QStyleOptionMenuItem,
+    QProgressBar,
 )
 from PySide6.QtCore import (
     Qt,
@@ -82,6 +85,7 @@ from PySide6.QtCore import (
     QBuffer,
     QIODevice,
     QMarginsF,
+    QLineF,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebChannel import QWebChannel
@@ -96,6 +100,7 @@ from PySide6.QtGui import (
     QDrag,
     QPainter,
     QPainterPath,
+    QPainterPathStroker,
     QPolygonF,
     QBrush,
     QPen,
@@ -117,6 +122,7 @@ import chem
 from mat import Vector
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 import biotek
+import predict
 import license_manager
 import sympy
 import multiprocessing
@@ -437,6 +443,17 @@ PANEL_HELP = {
         ],
         "note": "Mellemrum og store/små bogstaver er ligegyldige.",
         "example": ("Kodonet GCC er blevet til GAC", ["ATG GCC TTG", "ATG GAC TTG"]),
+    },
+    "stamtræ": {
+        "what": "Tegn et stamtræ med mænd (firkanter) og kvinder (cirkler), og markér hvem der er raske, bærere eller syge.",
+        "steps": [
+            "Træk <b>□ Mand</b> eller <b>○ Kvinde</b> ind i feltet. Hver række er en generation (I, II, III ...).",
+            "Klik på en person for at skifte mellem rask, bærer og syg.",
+            "Vælg <b>Forbind</b>, og træk fra en mand til en kvinde for at gøre dem til et par.",
+            "Træk derefter fra parrets streg ned til hvert barn.",
+            "Markér en person eller en streg, og tryk <b>Delete</b> for at slette den.",
+        ],
+        "note": "Personerne får navne som II-3: generation II, nummer 3 fra venstre.",
     },
 }
 
@@ -1754,14 +1771,15 @@ class DraggablePanel(QWidget):
         if self.help.get("tip"):
             heading("Tip")
             text("Sænket skrift: <b>Shift + bindestreg</b><br>Hævet skrift: <b>Shift + ^</b>")
-        heading("Eksempel")
-        text(self.help["example"][0])
-        button = QPushButton("Prøv eksempel")
-        button.setStyleSheet(calc_button_style)
-        button.setCursor(Qt.PointingHandCursor)
-        button.clicked.connect(self.try_example)
-        layout.addSpacing(4)
-        layout.addWidget(button)
+        if "example" in self.help:
+            heading("Eksempel")
+            text(self.help["example"][0])
+            button = QPushButton("Prøv eksempel")
+            button.setStyleSheet(calc_button_style)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(self.try_example)
+            layout.addSpacing(4)
+            layout.addWidget(button)
         return box
 
     def try_example(self):
@@ -2366,6 +2384,493 @@ def mut_panel():
 
     return body
 
+STAMTRÆ_MIME = "application/x-carbon-stamtrae"
+STAMTRÆ_SIZE = 36
+STAMTRÆ_ROW = 90
+STAMTRÆ_ROWS = 5
+STAMTRÆ_WIDTH = 700
+STAMTRÆ_GAP = 75
+STAMTRÆ_BLOCK_GAP = 110
+ROMAN = ["I", "II", "III", "IV", "V"]
+STAMTRÆ_FACTS = [
+    ("Syg far med syg søn", "sickFatherWithSickSon"),
+    ("Syg far med rask datter", "sickFatherWithHealthDaugter"),
+    ("Syg søn med rask mor", "sickSonWithHealthMother"),
+    ("Syg datter med rask far", "sickDaughterWithHealthyFather"),
+    ("Raske forældre med sygt barn", "sickHealthyParentsWithSickChild"),
+    ("Syg mor med rask barn", "sickMotherWithHealthyChild"),
+    ("Syg far med sygt barn", "sickFatherWithSickChild"),
+    ("Syg far med rask søn", "sickFatherWithHealthySon"),
+]
+
+
+def stamtræ_shape(kind, size):
+    rect = QRectF(-size / 2, -size / 2, size, size)
+    path = QPainterPath()
+    if kind == "M":
+        path.addRect(rect)
+    else:
+        path.addEllipse(rect)
+    return path
+
+
+def paint_person(painter, kind, state, size, outline):
+    path = stamtræ_shape(kind, size)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.fillPath(path, QColor(BG))
+    if state == 2:
+        painter.fillPath(path, QColor(BUTTON))
+    elif state == 1:
+        half = QPainterPath()
+        half.addRect(QRectF(-size / 2, -size / 2, size / 2, size))
+        painter.fillPath(path.intersected(half), QColor(BUTTON))
+    painter.setPen(outline)
+    painter.setBrush(Qt.NoBrush)
+    painter.drawPath(path)
+
+
+class PersonItem(QGraphicsItem):
+    def __init__(self, kind, changed):
+        super().__init__()
+        self.kind = kind
+        self.state = 0
+        self.name = ""
+        self.couples = []
+        self.child_of = None
+        self.changed = changed
+        self.pressed_at = None
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
+        self.setZValue(1)
+        self.setCursor(Qt.OpenHandCursor)
+
+    def gen(self):
+        return round((self.y() - STAMTRÆ_ROW / 2) / STAMTRÆ_ROW) + 1
+
+    def boundingRect(self):
+        return QRectF(-STAMTRÆ_SIZE, -STAMTRÆ_SIZE / 2 - 2, STAMTRÆ_SIZE * 2, STAMTRÆ_SIZE + 22)
+
+    def shape(self):
+        return stamtræ_shape(self.kind, STAMTRÆ_SIZE + 4)
+
+    def paint(self, painter, option, widget=None):
+        selected = self.isSelected()
+        paint_person(painter, self.kind, self.state, STAMTRÆ_SIZE, QPen(QColor(HOVER if selected else BUTTON), 3 if selected else 2))
+        painter.setPen(QColor(BUTTON))
+        painter.drawText(QRectF(-STAMTRÆ_SIZE, STAMTRÆ_SIZE / 2 + 2, STAMTRÆ_SIZE * 2, 16), Qt.AlignCenter, self.name)
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange:
+            row = min(max(round((value.y() - STAMTRÆ_ROW / 2) / STAMTRÆ_ROW), 0), STAMTRÆ_ROWS - 1)
+            return QPointF(min(max(value.x(), 60), STAMTRÆ_WIDTH - 30), STAMTRÆ_ROW / 2 + row * STAMTRÆ_ROW)
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            for couple in self.couples:
+                couple.update_path()
+            if self.child_of:
+                self.child_of.update_path()
+        return super().itemChange(change, value)
+
+    def mousePressEvent(self, event):
+        self.pressed_at = self.pos()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.LeftButton and self.pos() == self.pressed_at:
+            self.state = (self.state + 1) % 3
+            self.update()
+        self.changed()
+
+
+class CoupleItem(QGraphicsPathItem):
+    def __init__(self, father, mother):
+        super().__init__()
+        self.father = father
+        self.mother = mother
+        self.children = []
+        father.couples.append(self)
+        mother.couples.append(self)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        self.update_path()
+
+    def update_path(self):
+        path = QPainterPath(self.father.pos())
+        path.lineTo(self.mother.pos())
+        middle = (self.father.pos() + self.mother.pos()) / 2
+        for child in self.children:
+            top = child.y() - STAMTRÆ_SIZE / 2
+            path.moveTo(middle)
+            path.lineTo(middle.x(), top - 14)
+            path.lineTo(child.x(), top - 14)
+            path.lineTo(child.x(), top)
+        self.setPath(path)
+
+    def shape(self):
+        stroker = QPainterPathStroker()
+        stroker.setWidth(10)
+        return stroker.createStroke(self.path())
+
+    def paint(self, painter, option, widget=None):
+        selected = self.isSelected()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(HOVER if selected else BUTTON), 3 if selected else 2))
+        painter.drawPath(self.path())
+
+
+def stamtræ_connect(scene, a, b):
+    if isinstance(a, CoupleItem):
+        a, b = b, a
+    if isinstance(a, PersonItem) and isinstance(b, PersonItem) and a.kind != b.kind:
+        father, mother = (a, b) if a.kind == "M" else (b, a)
+        if not any(couple.mother is mother for couple in father.couples):
+            scene.addItem(CoupleItem(father, mother))
+    elif isinstance(a, PersonItem) and isinstance(b, CoupleItem) and a not in (b.father, b.mother):
+        if a.child_of:
+            a.child_of.children.remove(a)
+            a.child_of.update_path()
+        a.child_of = b
+        b.children.append(a)
+        b.update_path()
+
+
+def stamtræ_remove_couple(couple):
+    for child in couple.children:
+        child.child_of = None
+    couple.father.couples.remove(couple)
+    couple.mother.couples.remove(couple)
+    couple.scene().removeItem(couple)
+
+
+def stamtræ_delete(scene, items):
+    for item in items:
+        if item.scene() is None:
+            continue
+        if isinstance(item, CoupleItem):
+            stamtræ_remove_couple(item)
+        elif isinstance(item, PersonItem):
+            for couple in list(item.couples):
+                stamtræ_remove_couple(couple)
+            if item.child_of:
+                item.child_of.children.remove(item)
+                item.child_of.update_path()
+            scene.removeItem(item)
+
+
+def stamtræ_update(scene):
+    persons = [item for item in scene.items() if isinstance(item, PersonItem)]
+    rows = {}
+    for person in persons:
+        rows.setdefault(person.gen(), []).append(person)
+    for gen, row in rows.items():
+        for n, person in enumerate(sorted(row, key=lambda p: p.x()), 1):
+            person.name = f"{ROMAN[gen - 1]}-{n}"
+            person.update()
+    træ.nodes.clear()
+    træ.connections.clear()
+    for couple in {couple for person in persons for couple in person.couples}:
+        træ.add_connection("partner", couple.father.name, couple.mother.name)
+        for child in couple.children:
+            træ.add_connection("child", couple.father.name, child.name)
+            træ.add_connection("child", couple.mother.name, child.name)
+    for person in persons:
+        træ.add_node(person.name, person.x(), person.y(), person.gen(), person.kind)
+        node = træ.nodes[person.name]
+        node.carrier = person.state == 1
+        node.sick = person.state == 2
+        if person.child_of:
+            node.father = person.child_of.father.name
+            node.mother = person.child_of.mother.name
+    træ.M_amount = sum(person.kind == "M" for person in persons)
+    træ.F_amount = len(persons) - træ.M_amount
+
+
+def stamtræ_arrange(scene):
+    rows = {}
+    for person in (item for item in scene.items() if isinstance(item, PersonItem)):
+        rows.setdefault(person.gen(), []).append(person)
+    for gen in sorted(rows):
+        units, seen = [], set()
+        for person in sorted(rows[gen], key=lambda p: p.x()):
+            unit, todo = [], [person]
+            while todo:
+                current = todo.pop()
+                if current in seen:
+                    continue
+                seen.add(current)
+                unit.append(current)
+                partners = (c.mother if c.father is current else c.father for c in current.couples)
+                todo += [p for p in partners if p.gen() == gen]
+            if unit:
+                units.append(sorted(unit, key=lambda p: p.x()))
+
+        blocks = {}
+        for unit in units:
+            parents = [p.child_of for p in unit if p.child_of]
+            blocks.setdefault(parents[0] if len(parents) == 1 else unit[0], []).append(unit)
+
+        def center(block):
+            parents = [p.child_of for unit in block for p in unit if p.child_of]
+            if parents:
+                return sum((c.father.x() + c.mother.x()) / 2 for c in parents) / len(parents)
+            people = [p for unit in block for p in unit]
+            return sum(p.x() for p in people) / len(people)
+
+        placed, cursor = [], float("-inf")
+        for block in sorted(blocks.values(), key=center):
+            people = [p for unit in sorted(block, key=lambda u: u[0].x()) for p in unit]
+            width = (len(people) - 1) * STAMTRÆ_GAP
+            left = max(center(block) - width / 2, cursor)
+            placed += [(p, left + i * STAMTRÆ_GAP) for i, p in enumerate(people)]
+            cursor = left + width + STAMTRÆ_BLOCK_GAP
+
+        low, high = min(x for _, x in placed), max(x for _, x in placed)
+        start, end = 60, STAMTRÆ_WIDTH - 30
+        if high - low > end - start:
+            scale = (end - start) / (high - low)
+            placed = [(p, start + (x - low) * scale) for p, x in placed]
+        elif low < start or high > end:
+            shift = start - low if low < start else end - high
+            placed = [(p, x + shift) for p, x in placed]
+        for person, x in placed:
+            person.setPos(QPointF(x, person.y()))
+    persons = [item for item in scene.items() if isinstance(item, PersonItem)]
+    if persons:
+        low, high = min(p.x() for p in persons), max(p.x() for p in persons)
+        if high - low <= STAMTRÆ_WIDTH - 90:
+            shift = (60 + STAMTRÆ_WIDTH - 30) / 2 - (low + high) / 2
+            for person in persons:
+                person.setPos(QPointF(person.x() + shift, person.y()))
+    stamtræ_update(scene)
+
+
+class StamtræSource(QPushButton):
+    def __init__(self, kind, text):
+        super().__init__(text)
+        self.kind = kind
+        self.start = None
+
+    def mousePressEvent(self, event):
+        self.start = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.start is None or (event.position().toPoint() - self.start).manhattanLength() < QApplication.startDragDistance():
+            return super().mouseMoveEvent(event)
+        self.start = None
+        self.setDown(False)
+        mime = QMimeData()
+        mime.setData(STAMTRÆ_MIME, self.kind.encode())
+        pixmap = QPixmap(STAMTRÆ_SIZE + 4, STAMTRÆ_SIZE + 4)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.translate(pixmap.width() / 2, pixmap.height() / 2)
+        paint_person(painter, self.kind, 0, STAMTRÆ_SIZE, QPen(QColor(BUTTON), 2))
+        painter.end()
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.setPixmap(pixmap)
+        drag.setHotSpot(QPoint(pixmap.width() // 2, pixmap.height() // 2))
+        drag.exec(Qt.CopyAction)
+
+
+class StamtræView(QGraphicsView):
+    def __init__(self, scene, changed):
+        super().__init__(scene)
+        self.changed = changed
+        self.mode = "flyt"
+        self.start = None
+        self.temp = None
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
+        self.setRenderHint(QPainter.Antialiasing)
+        self.setDragMode(QGraphicsView.RubberBandDrag)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setStyleSheet(f"background: {BG}; border: none; border-radius: 6px;")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
+
+    def item_at(self, pos):
+        return next((item for item in self.items(pos) if isinstance(item, (PersonItem, CoupleItem))), None)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasFormat(STAMTRÆ_MIME):
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasFormat(STAMTRÆ_MIME):
+            event.acceptProposedAction()
+        else:
+            super().dragMoveEvent(event)
+
+    def dropEvent(self, event):
+        if not event.mimeData().hasFormat(STAMTRÆ_MIME):
+            return super().dropEvent(event)
+        person = PersonItem(bytes(event.mimeData().data(STAMTRÆ_MIME)).decode(), self.changed)
+        self.scene().addItem(person)
+        person.setPos(self.mapToScene(event.position().toPoint()))
+        event.acceptProposedAction()
+        self.changed()
+
+    def mousePressEvent(self, event):
+        pos = event.position().toPoint()
+        self.start = self.item_at(pos) if self.mode == "forbind" and event.button() == Qt.LeftButton else None
+        if not self.start:
+            return super().mousePressEvent(event)
+        point = self.mapToScene(pos)
+        self.temp = self.scene().addLine(QLineF(point, point), QPen(QColor(HOVER), 2, Qt.DashLine))
+
+    def mouseMoveEvent(self, event):
+        if not self.temp:
+            return super().mouseMoveEvent(event)
+        line = self.temp.line()
+        line.setP2(self.mapToScene(event.position().toPoint()))
+        self.temp.setLine(line)
+
+    def mouseReleaseEvent(self, event):
+        if not self.temp:
+            return super().mouseReleaseEvent(event)
+        self.scene().removeItem(self.temp)
+        self.temp = None
+        stamtræ_connect(self.scene(), self.start, self.item_at(event.position().toPoint()))
+        self.start = None
+        self.changed()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+            stamtræ_delete(self.scene(), self.scene().selectedItems())
+            self.changed()
+        else:
+            super().keyPressEvent(event)
+
+
+def stamtræ_panel():
+    body = QWidget()
+    layout = QVBoxLayout(body)
+    layout.setContentsMargins(6,6,6,6)
+    layout.setSpacing(6)
+
+    scene = QGraphicsScene(0, 0, STAMTRÆ_WIDTH, STAMTRÆ_ROWS * STAMTRÆ_ROW)
+    for i, numeral in enumerate(ROMAN[:STAMTRÆ_ROWS]):
+        label = scene.addSimpleText(numeral)
+        label.setBrush(QColor(SHORTCUT))
+        label.setPos(14, STAMTRÆ_ROW / 2 + i * STAMTRÆ_ROW - 8)
+    def changed():
+        stamtræ_update(scene)
+        show_results()
+
+    view = StamtræView(scene, changed)
+    view.setMinimumHeight(320)
+
+    tip_style = calc_button_style + f"QToolTip {{ background-color: {BUTTON}; color: {TEXT}; border: 1px solid {HEADER}; }}"
+    toolbar = QHBoxLayout()
+    for kind, text in (("M", "□  Mand"), ("F", "○  Kvinde")):
+        source = StamtræSource(kind, text)
+        source.setStyleSheet(tip_style)
+        source.setToolTip("Træk ind i stamtræet")
+        toolbar.addWidget(source)
+
+    mode = SegmentedControl([
+        ("Flyt", "flyt", "Flyt personer, og klik på en person for at skifte mellem rask, bærer og syg"),
+        ("Forbind", "forbind", "Træk fra en mand til en kvinde for at lave et par, og fra parrets streg til et barn"),
+    ])
+    mode.changed.connect(lambda value: setattr(view, "mode", value))
+    toolbar.addWidget(mode)
+
+    arrange_btn = QPushButton("Ordn")
+    arrange_btn.setStyleSheet(tip_style)
+    arrange_btn.setToolTip("Stil stamtræet pænt op")
+    arrange_btn.clicked.connect(lambda: (stamtræ_arrange(scene), show_results()))
+    toolbar.addWidget(arrange_btn)
+
+    clear_btn = QPushButton("Ryd")
+    clear_btn.setStyleSheet(calc_button_style)
+    toolbar.addWidget(clear_btn)
+
+    def clear():
+        for item in scene.items():
+            if isinstance(item, (PersonItem, CoupleItem)):
+                scene.removeItem(item)
+        changed()
+
+    clear_btn.clicked.connect(clear)
+    layout.addLayout(toolbar)
+    layout.addWidget(view, stretch=1)
+
+    legend = QLabel("□ rask    ◧ bærer    ■ syg    ·    Delete sletter det valgte")
+    legend.setStyleSheet(f"color: {HOVER};")
+    layout.addWidget(legend)
+
+    results = QHBoxLayout()
+    results.setSpacing(16)
+    chances = QGridLayout()
+    chances.setVerticalSpacing(4)
+    bars = {}
+    for row, name in enumerate(predict.TYPES):
+        label = QLabel(name)
+        bar = QProgressBar()
+        bar.setRange(0, 100)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(8)
+        bar.setStyleSheet(f"QProgressBar {{ background: {BG}; border: none; border-radius: 4px; }} QProgressBar::chunk {{ background: {BUTTON}; border-radius: 4px; }}")
+        percent = QLabel()
+        percent.setFixedWidth(40)
+        percent.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        percent.setStyleSheet(f"color: {BUTTON};")
+        chances.addWidget(label, row, 0)
+        chances.addWidget(bar, row, 1)
+        chances.addWidget(percent, row, 2)
+        bars[name] = (label, bar, percent)
+    message = QLabel()
+    message.setWordWrap(True)
+    message.setStyleSheet(f"color: {HOVER};")
+    chances.addWidget(message, len(predict.TYPES), 0, 1, 3)
+    chances.setRowStretch(len(predict.TYPES) + 1, 1)
+    facts = QLabel()
+    facts.setTextFormat(Qt.RichText)
+    facts.setStyleSheet(f"color: {HOVER};")
+    results.addLayout(chances, 3)
+    results.addWidget(facts, 2, Qt.AlignTop)
+    layout.addLayout(results)
+
+    def show_results():
+        træ.prepare_graph()
+        chance, note = {}, ""
+        if træ.M_sick_amount + træ.F_sick_amount == 0:
+            note = "Markér mindst én syg person for at få et bud på arvegangen."
+        else:
+            try:
+                chance = predict.predict(træ)
+            except (OSError, ValueError, KeyError):
+                note = "Modellen mangler eller passer ikke. Kør ml/train.py igen."
+        best = max(chance, key=chance.get) if chance else None
+        for name, (label, bar, percent) in bars.items():
+            bar.setValue(round(chance.get(name, 0) * 100))
+            percent.setText(f"{chance[name]:.0%}" if chance else "–")
+            label.setStyleSheet(f"color: {BUTTON}; font-weight: {'bold' if name == best else 'normal'};")
+        message.setText(note)
+        message.setVisible(bool(note))
+        ratio = lambda r: "∞" if math.isinf(r) else f"{r:.2f}"
+        yes = lambda v: "ja" if v else "nej"
+        rows = [
+            ("Syge (mænd / kvinder)", f"{træ.M_sick_amount} / {træ.F_sick_amount}"),
+            ("Bærere (mænd / kvinder)", f"{træ.M_carrier_amount} / {træ.F_carrier_amount}"),
+            ("Forhold syge M:K", ratio(træ.MF_sick_ratio)),
+            ("Forhold bærere M:K", ratio(træ.MF_carrier_ratio)),
+            ("Generationsspring", yes(træ.gen_skip)),
+        ] + [(text, yes(getattr(træ, attr))) for text, attr in STAMTRÆ_FACTS]
+        facts.setText("<table>" + "".join(f"<tr><td>{a}</td><td style='padding-left: 10px; color: {BUTTON};'><b>{b}</b></td></tr>" for a, b in rows) + "</table>")
+
+    show_results()
+    body.scene = scene
+    body.view = view
+    return body
+
 PANELS = {
     "unit": Panel("Enhed","Enhedsomregner", unit_panel),
     "pH": Panel("pH og pOH","pH og pOH Beregning", pH_panel),
@@ -2381,6 +2886,7 @@ PANELS = {
     "puffer": Panel("Puffer", "pH i Puffer",puffer_panel),
     "h3o": Panel("H3O+ og OH-", "H3O+ og OH- koncentration fra pH",ph_konc_panel),
     "mutation": Panel("Mutation", "Mutationsanalyse", mut_panel),
+    "stamtræ": Panel("Stamtræ", "Stamtræ", stamtræ_panel, (640, 520)),
 }
 
 class SegmentedControl(QWidget):
@@ -2954,7 +3460,8 @@ class MainWindow(QMainWindow):
             "unit",
             "dna_peptid",
             "rna_peptid",
-            "mutation"],
+            "mutation",
+            "stamtræ"],
             "Biotek_Icon.svg")
         self.stack.addWidget(self.kemi_page)
         self.stack.addWidget(self.fysik_page)
