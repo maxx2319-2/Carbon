@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QListWidgetItem,
     QGraphicsView,
+    QGraphicsDropShadowEffect,
     QGraphicsScene,
     QGraphicsEllipseItem,
     QGraphicsRectItem,
@@ -3060,6 +3061,11 @@ class MainWindow(QMainWindow):
 
         self.drawer = QFrame(self)
         self.drawer.setStyleSheet(f"background-color: {SCROLL};")
+        shadow = QGraphicsDropShadowEffect(self.drawer)
+        shadow.setBlurRadius(30)
+        shadow.setOffset(0, 0)
+        shadow.setColor(QColor(0, 0, 0, 170))
+        self.drawer.setGraphicsEffect(shadow)
         
         outer = QVBoxLayout(self.drawer)
         outer.setContentsMargins(0,0,0,0)
@@ -4476,7 +4482,7 @@ class MainWindow(QMainWindow):
             return
         try:
             rows = json.loads(Path(path).read_text(encoding="utf-8"))["rows"]
-            if not isinstance(rows, list) or not all(isinstance(r, list) and 2 <= len(r) <= 4 and all(isinstance(x, str) for x in r) for r in rows):
+            if not isinstance(rows, list) or not all(isinstance(r, list) and 2 <= len(r) <= 5 and all(isinstance(x, str) for x in r) for r in rows):
                 raise ValueError
         except(OSError, UnicodeError, ValueError, KeyError, TypeError, RecursionError):
             QMessageBox.warning(self, "Åbn regneark", "Filen kunne ikke åbnes. Den er måske beskadiget.")
