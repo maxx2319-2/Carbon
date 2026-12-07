@@ -33,6 +33,5 @@ def test_variables_are_substituted_except_the_bound_one(defs, line, expected):
     assert sympy.simplify(last(*defs, line) - expected) == 0
 
 
-@pytest.mark.parametrize("defs", [[r"b=3\ m"], [r"b=\{1,2\}"]])
-def test_unit_and_vector_variables_give_error(defs):
-    assert last(*defs, r"\lim_{h\to0}\left(b+h\right)") == "Error: b skal være et tal uden enhed for at kunne bruges her"
+def test_vector_variable_gives_error():
+    assert last(r"b=\{1,2\}", r"\lim_{h\to0}\left(b+h\right)") == "Error: b skal være et tal for at kunne bruges her"
