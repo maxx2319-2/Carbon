@@ -2524,15 +2524,21 @@ def stamtræ_connect(scene, a, b):
         a, b = b, a
     if isinstance(a, PersonItem) and isinstance(b, PersonItem) and a.kind != b.kind:
         father, mother = (a, b) if a.kind == "M" else (b, a)
-        if not any(couple.mother is mother for couple in father.couples):
+        couple = next((c for c in father.couples if c.mother is mother), None)
+        if couple:
+            stamtræ_remove_couple(couple)
+        else:
             scene.addItem(CoupleItem(father, mother))
     elif isinstance(a, PersonItem) and isinstance(b, CoupleItem) and a not in (b.father, b.mother):
-        if a.child_of:
-            a.child_of.children.remove(a)
-            a.child_of.update_path()
-        a.child_of = b
-        b.children.append(a)
-        b.update_path()
+        old = a.child_of
+        if old:
+            old.children.remove(a)
+            old.update_path()
+            a.child_of = None
+        if old is not b:
+            a.child_of = b
+            b.children.append(a)
+            b.update_path()
 
 
 def stamtræ_remove_couple(couple):
@@ -2764,12 +2770,27 @@ def stamtræ_panel():
     def changed():
         stamtræ_update(scene)
         show_results()
+        record()
 
     view = StamtræView(scene, changed)
     view.setMinimumHeight(320)
 
     tip_style = calc_button_style + f"QToolTip {{ background-color: {BUTTON}; color: {TEXT}; border: 1px solid {HEADER}; }}"
     toolbar = QHBoxLayout()
+    undo_btn, redo_btn = QToolButton(), QToolButton()
+    for btn, mirror, tip, step in ((undo_btn, False, shortcut_tip("Fortryd", "Ctrl+Z"), -1), (redo_btn, True, shortcut_tip("Gentag", "Ctrl+Y"), 1)):
+        btn.setIcon(nav_icon(mirror))
+        btn.setIconSize(QSize(14, 14))
+        btn.setToolTip(tip)
+        btn.setFocusPolicy(Qt.NoFocus)
+        btn.setEnabled(False)
+        btn.setStyleSheet(f"""
+            QToolButton {{ background: {SCROLL}; border: none; border-radius: 8px; padding: 5px; }}
+            QToolButton:hover {{ background: {BG}; }}
+            QToolTip {{ background-color: {BUTTON}; color: {TEXT}; border: 1px solid {HEADER}; }}
+        """)
+        btn.clicked.connect(lambda _=False, step=step: go(step))
+        toolbar.addWidget(btn)
     for kind, text in (("M", "□  Mand"), ("F", "○  Kvinde")):
         source = StamtræSource(kind, text)
         source.setStyleSheet(tip_style)
@@ -2781,12 +2802,14 @@ def stamtræ_panel():
         ("Forbind", "forbind", "Træk fra en mand til en kvinde for at lave et par, og fra parrets streg til et barn"),
     ])
     mode.changed.connect(lambda value: setattr(view, "mode", value))
+    mode.setStyleSheet(f"SegmentedControl {{ background-color: {SCROLL}; border-radius: 12px; }}")
+    mode.highlight.setStyleSheet(f"background-color: {SIDEBAR}; border-radius: 10px;")
     toolbar.addWidget(mode)
 
-    arrange_btn = QPushButton("Ordn")
+    arrange_btn = QPushButton("Orden")
     arrange_btn.setStyleSheet(tip_style)
     arrange_btn.setToolTip("Stil stamtræet pænt op")
-    arrange_btn.clicked.connect(lambda: (stamtræ_arrange(scene), show_results()))
+    arrange_btn.clicked.connect(lambda: (stamtræ_arrange(scene), show_results(), record()))
     toolbar.addWidget(arrange_btn)
 
     clear_btn = QPushButton("Ryd")
@@ -2800,6 +2823,57 @@ def stamtræ_panel():
         changed()
 
     clear_btn.clicked.connect(clear)
+
+    history = []
+    at = 0
+
+    def snapshot():
+        persons = [item for item in scene.items(Qt.AscendingOrder) if isinstance(item, PersonItem)]
+        couples = [item for item in scene.items(Qt.AscendingOrder) if isinstance(item, CoupleItem)]
+        return ([(p.kind, p.state, p.x(), p.y()) for p in persons],
+                [(persons.index(c.father), persons.index(c.mother), [persons.index(k) for k in c.children]) for c in couples])
+
+    def record():
+        nonlocal at
+        state = snapshot()
+        if history and history[at] == state:
+            return
+        del history[at + 1:]
+        history.append(state)
+        at = len(history) - 1
+        undo_btn.setEnabled(at > 0)
+        redo_btn.setEnabled(False)
+
+    def go(step):
+        nonlocal at
+        if not 0 <= at + step < len(history):
+            return
+        at += step
+        for item in scene.items():
+            if isinstance(item, (PersonItem, CoupleItem)):
+                scene.removeItem(item)
+        people, couples = history[at]
+        persons = []
+        for kind, state, x, y in people:
+            person = PersonItem(kind, changed)
+            person.state = state
+            scene.addItem(person)
+            person.setPos(x, y)
+            persons.append(person)
+        for father, mother, children in couples:
+            couple = CoupleItem(persons[father], persons[mother])
+            couple.children = [persons[i] for i in children]
+            for child in couple.children:
+                child.child_of = couple
+            couple.update_path()
+            scene.addItem(couple)
+        stamtræ_update(scene)
+        show_results()
+        undo_btn.setEnabled(at > 0)
+        redo_btn.setEnabled(at < len(history) - 1)
+
+    QShortcut(QKeySequence.Undo, body, lambda: go(-1), Qt.WidgetWithChildrenShortcut)
+    QShortcut(QKeySequence.Redo, body, lambda: go(1), Qt.WidgetWithChildrenShortcut)
     layout.addLayout(toolbar)
     layout.addWidget(view, stretch=1)
 
@@ -2831,7 +2905,11 @@ def stamtræ_panel():
     message.setWordWrap(True)
     message.setStyleSheet(f"color: {HOVER};")
     chances.addWidget(message, len(predict.TYPES), 0, 1, 3)
-    chances.setRowStretch(len(predict.TYPES) + 1, 1)
+    hint = QLabel("Procenten er ikke, hvor meget der er af hver type, men hvor sikker programmet er på, at det er den rigtige.")
+    hint.setWordWrap(True)
+    hint.setStyleSheet(f"color: {HOVER};")
+    chances.addWidget(hint, len(predict.TYPES) + 1, 0, 1, 3)
+    chances.setRowStretch(len(predict.TYPES) + 2, 1)
     facts = QLabel()
     facts.setTextFormat(Qt.RichText)
     facts.setStyleSheet(f"color: {HOVER};")
@@ -2868,6 +2946,7 @@ def stamtræ_panel():
         facts.setText("<table>" + "".join(f"<tr><td>{a}</td><td style='padding-left: 10px; color: {BUTTON};'><b>{b}</b></td></tr>" for a, b in rows) + "</table>")
 
     show_results()
+    record()
     body.scene = scene
     body.view = view
     return body
