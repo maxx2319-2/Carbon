@@ -687,14 +687,34 @@
         applyMode(mf, mode);
         mf.style.fontSize = size;
         setLine(mf, raw);
-        mf.addEventListener("input", () => { const text = isText(mf); clearOutput(mf); if (!text) makeSqrt(mf); recolour(mf); rember(mf); if (modeOf(mf) === "math") updateSuggest(mf); record(); spellSchedule(mf); if (text) setTimeout(() => { if (reflow(mf)) { current = null; record(); } }); });
+        mf.addEventListener("input", e => { const old = current?.raws[lines().indexOf(mf)]; if (!e.isTrusted && e.inputType?.startsWith("insert") && modeOf(mf) === "math" && old !== undefined && tooWide(mf)) { refuse(mf, old); return; } const text = isText(mf); clearOutput(mf); if (!text) makeSqrt(mf); recolour(mf); rember(mf); if (modeOf(mf) === "math") updateSuggest(mf); record(); spellSchedule(mf); if (wraps(mf)) setTimeout(() => { if (reflow(mf)) { current = null; record(); } }); });
         mf.addEventListener("blur",hideSuggest);
         return mf;
     }
 
-    const isCont = mf => !!mf?.dataset.wrap && [mf, prevLine(mf)].every(l => l && modeOf(l) === "text");
+    const wraps = mf => ["text", "formula"].includes(modeOf(mf));
+    const isCont = mf => !!mf?.dataset.wrap && wraps(mf) && [mf, prevLine(mf)].every(l => l && modeOf(l) === modeOf(mf));
     const isGap = atom => atom.mode === "text" && (atom.value === " " || atom.type === "spacing");
     const base = mf => mf.shadowRoot.querySelector(".ML__base").getBoundingClientRect();
+    const isBreak = (mf, atom) => isGap(atom) || modeOf(mf) === "formula" && ["mbin", "mrel", "mpunct"].includes(atom.type);
+    const tooWide = mf => { mf._mathfield.dirty = true; drawLine(mf); const box = base(mf); return box.right > box.left + room(mf) + 0.5; };
+    const roots = mf => { const model = mf._mathfield.model, r = []; for (let i = 1; i <= mf.lastOffset; i++) if (model.at(i).parent === model.root) r.push(i); return r; };
+
+    function joinFits(mf, raw) {
+        const old = latexOf(mf), position = mf.position;
+        if (modeOf(mf) !== "math" || raw === old) return true;
+        setLine(mf, raw);
+        const fits = !tooWide(mf);
+        setLine(mf, old, position);
+        return fits;
+    }
+
+    function refuse(mf, old) {
+        const back = mf.lastOffset - mf.position, nested = mf.position > 0 && mf._mathfield.model.at(mf.position).parent !== mf._mathfield.model.root;
+        setLine(mf, old);
+        const model = mf._mathfield.model, at = Math.max(0, mf.lastOffset - back);
+        mf.position = nested && (at === 0 || model.at(at).parent === model.root) ? roots(mf).find(i => i > at) ?? at : at;
+    }
 
     function drawLine(mf) {
         mf._mathfield.atomBoundsCache = undefined;
@@ -720,25 +740,25 @@
             if ((mf.getElementInfo(roots[mid])?.bounds?.right ?? 0) <= limit) lo = mid; else hi = mid - 1;
         }
         if (lo === roots.length - 1) return null;
-        for (let j = lo; j >= 0; j--) if (isGap(model.at(roots[j])) && !isGap(model.at(roots[j + 1]))) return roots[j];
+        for (let j = lo; j >= 0; j--) if (isBreak(mf, model.at(roots[j])) && !isBreak(mf, model.at(roots[j + 1]))) return roots[j];
         return roots[lo];
     }
 
     function pulls(line, next) {
-        if (line.lastOffset && !isGap(line._mathfield.model.at(line.lastOffset))) return true;
+        if (line.lastOffset && !isBreak(line, line._mathfield.model.at(line.lastOffset))) return true;
         drawLine(next);
         const model = next._mathfield.model;
         let piece = 0;
         for (let i = 1; i <= next.lastOffset; i++) {
             if (model.at(i).parent !== model.root) continue;
-            if (piece && isGap(model.at(piece)) && !isGap(model.at(i))) break;
+            if (piece && isBreak(next, model.at(piece)) && !isBreak(next, model.at(i))) break;
             piece = i;
         }
         return base(line).width + (next.getElementInfo(piece)?.bounds?.right ?? Infinity) - base(next).left <= room(line) + 0.5;
     }
 
     function reflow(mf) {
-        if (!mf.isConnected || modeOf(mf) !== "text" || !editor.clientWidth) return false;
+        if (!mf.isConnected || !wraps(mf) || !editor.clientWidth) return false;
         const focus = document.activeElement;
         let line = isCont(mf) ? prevLine(mf) : mf, at = { mf: focus, pos: focus?.position }, seen = false, changed = false;
         while (line) {
@@ -762,7 +782,7 @@
             setLine(line, head);
             if (cont && !joined && at.mf === next) at.pos += shift;
             if (cont) setLine(next, joined ? tail : tail + latexOf(next));
-            else { next = newLine(line, tail, "text", line.style.fontSize); next.dataset.wrap = "1"; }
+            else { next = newLine(line, tail, modeOf(line), line.style.fontSize); next.dataset.wrap = "1"; }
             if (move) at = { mf: next, pos: at.pos - k };
             changed = true;
             line = next;
@@ -972,6 +992,7 @@
         if (e.key === "Backspace" && atStart && isCont(mf)) { stop(); focusLine(prev); prev.executeCommand("deleteBackward"); return; }
         if (e.key === "Backspace" && atStart && prev) {
             stop();
+            if (!joinFits(prev, latexOf(prev) + latexOf(mf))) return;
             clearOutput(prev);
             clearOutput(mf);
             const join = prev.lastOffset;
@@ -986,6 +1007,7 @@
         if (e.key === "Delete" && atEnd && isCont(next)) { stop(); focusLine(next, "start"); next.executeCommand("deleteForward"); return; }
         if (e.key === "Delete" && atEnd && next) {
             stop();
+            if (!joinFits(mf, latexOf(mf) + latexOf(next))) return;
             clearOutput(mf);
             clearOutput(next);
             const join = mf.lastOffset;

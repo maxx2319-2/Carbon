@@ -2905,7 +2905,7 @@ def stamtræ_panel():
     message.setWordWrap(True)
     message.setStyleSheet(f"color: {HOVER};")
     chances.addWidget(message, len(predict.TYPES), 0, 1, 3)
-    hint = QLabel("Procenten er ikke, hvor meget der er af hver type, men hvor sikker programmet er på, at det er den rigtige.")
+    hint = QLabel("Procenten er ikke, hvor meget der er af hver type, men hvor sikker programmet er på, at det er den rigtige. Programmet har altså ikke altid ret.")
     hint.setWordWrap(True)
     hint.setStyleSheet(f"color: {HOVER};")
     chances.addWidget(hint, len(predict.TYPES) + 1, 0, 1, 3)
