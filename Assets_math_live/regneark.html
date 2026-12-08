@@ -648,6 +648,7 @@
         mf.inlineShortcuts = {"*": "\\cdot","xx": "\\times", "->": "\\to","<->": "\\rightleftharpoons"};
         mf.mathVirtualKeyboardPolicy = "manual";
         mf.menuItems = [];
+        mf.keybindings = mf.keybindings.map(k => k.key === "shift+[Backspace]" ? { ...k, command: "deleteBackward" } : k);
         mf.addEventListener("keydown", onKey, true);
         mf.addEventListener("selection-change", () => { followCaret(mf); sendStyle(mf); });
         mf.addEventListener("selection-change", () => spellSchedule(mf));
@@ -1877,6 +1878,8 @@
         for (let i = 0; i <= lower.length; i++) for (const c of SPELL_LETTERS) add(lower.slice(0, i) + c + lower.slice(i));
         if (lower.length >= 6 && !ranked.some(([, r]) => r < 10))
             ranked.push(...spellChemFuzzy(lower).filter(c => !seen.has(c) && !spellTSpelling(c) && (spellInDict(c) || spellPlausible(c))).map(c => [c, 4 + spellDistance(lower, c) - (spellInDict(c) ? 0.5 : 0)]).sort((a, b) => a[1] - b[1]).slice(0, 3));
+        for (const c of spell.da.suggestFromReplacements(lower) ?? []) add(c);
+        for (const w of spell.da.dictionaryTable.keys()) if (w[0] === lower[0] && Math.abs(w.length - lower.length) <= 2 && spellDistance(lower, w) <= 2) add(w);
         ranked.sort((a, b) => a[1] - b[1]);
         const direct = ranked.filter(([, r]) => r < 10);
         return (direct.length ? direct : ranked.slice(0, 3)).slice(0, limit).map(([c]) => spellCase(word, c));
@@ -1923,6 +1926,7 @@
             layer.className = "spell";
             mf.shadowRoot.append(style, layer);
         }
+        mf._mathfield.atomBoundsCache?.clear();
         const host = mf.getBoundingClientRect();
         const line = (w, kind) => {
             const el = document.createElement("div");
