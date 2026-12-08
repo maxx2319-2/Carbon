@@ -559,7 +559,7 @@
 
     function deleteSel() {
         const [a, b] = ordered(), all = lines();
-        const raw = clean(a.mf, a.mf.getValue(0, a.offset, "latex")) + clean(b.mf, b.mf.getValue(b.offset, b.mf.lastOffset, "latex"));
+        const raw = joinLatex(clean(a.mf, a.mf.getValue(0, a.offset, "latex")), clean(b.mf, b.mf.getValue(b.offset, b.mf.lastOffset, "latex")));
         clearSel();
         for (const mf of all.slice(all.indexOf(a.mf), all.indexOf(b.mf) + 1)) {
             clearOutput(mf);
@@ -602,7 +602,7 @@
         const before = clean(mf, mf.getValue(0, mf.position, "latex"));
         const after = clean(mf, mf.getValue(mf.position, mf.lastOffset, "latex"));
         if (after && !plain(rows.at(-1))) rows.push([""]);
-        if (plain(rows[0])) setLine(mf, before + rows.shift()[0]);
+        if (plain(rows[0])) setLine(mf, joinLatex(before, rows.shift()[0]));
         else if (!before) { const [raw, m, size] = rows.shift(); applyMode(mf, m); mf.style.fontSize = size; setLine(mf, raw); }
         else setLine(mf, before);
         let last = mf;
@@ -611,7 +611,7 @@
             if (depth + rel) last.dataset.depth = Math.min(depth + rel, 3); else delete last.dataset.depth;
         }
         const end = last.lastOffset;
-        if (after) setLine(last, latexOf(last) + after, end);
+        if (after) setLine(last, joinLatex(latexOf(last), after), end);
         last.focus();
         last.position = end;
         record();
@@ -697,6 +697,7 @@
     const isCont = mf => !!mf?.dataset.wrap && wraps(mf) && [mf, prevLine(mf)].every(l => l && modeOf(l) === modeOf(mf));
     const isGap = atom => atom.mode === "text" && (atom.value === " " || atom.type === "spacing");
     const base = mf => mf.shadowRoot.querySelector(".ML__base").getBoundingClientRect();
+    const joinLatex = (a, b) => /\\[a-zA-Z]+$/.test(a) && /^[a-zA-Z]/.test(b) ? a + " " + b : a + b;
     const isBreak = (mf, atom) => isGap(atom) || modeOf(mf) === "formula" && ["mbin", "mrel", "mpunct"].includes(atom.type);
     const tooWide = mf => { mf._mathfield.dirty = true; drawLine(mf); const box = base(mf); return box.right > box.left + room(mf) + 0.5; };
     const roots = mf => { const model = mf._mathfield.model, r = []; for (let i = 1; i <= mf.lastOffset; i++) if (model.at(i).parent === model.root) r.push(i); return r; };
@@ -770,7 +771,7 @@
             let k = cut(line), joined = false;
             if (k === null && cont && pulls(line, next)) {
                 if (at.mf === next) at = { mf: line, pos: line.lastOffset + at.pos };
-                setLine(line, latexOf(line) + latexOf(next));
+                setLine(line, joinLatex(latexOf(line), latexOf(next)));
                 drawLine(line);
                 k = cut(line);
                 joined = true;
@@ -782,7 +783,7 @@
             const head = line.getValue(0, k, "latex"), tail = line.getValue(k, line.lastOffset, "latex"), shift = line.lastOffset - k, move = at.mf === line && at.pos > k;
             setLine(line, head);
             if (cont && !joined && at.mf === next) at.pos += shift;
-            if (cont) setLine(next, joined ? tail : tail + latexOf(next));
+            if (cont) setLine(next, joined ? tail : joinLatex(tail, latexOf(next)));
             else { next = newLine(line, tail, modeOf(line), line.style.fontSize); next.dataset.wrap = "1"; }
             if (move) at = { mf: next, pos: at.pos - k };
             changed = true;
@@ -852,6 +853,8 @@
             if (!anchor && all[0]) all[0].before(mf);
             all.splice(d, 0, mf);
         }
+        first.placeholder = "";
+        first = lines()[0];
         all.forEach((mf,i) =>{
             if (s.depths[i]) mf.dataset.depth = s.depths[i]; else delete mf.dataset.depth;
             if (s.wraps[i]) mf.dataset.wrap = s.wraps[i]; else delete mf.dataset.wrap;
@@ -993,11 +996,11 @@
         if (e.key === "Backspace" && atStart && isCont(mf)) { stop(); focusLine(prev); prev.executeCommand("deleteBackward"); return; }
         if (e.key === "Backspace" && atStart && prev) {
             stop();
-            if (!joinFits(prev, latexOf(prev) + latexOf(mf))) return;
+            if (!joinFits(prev, joinLatex(latexOf(prev), latexOf(mf)))) return;
             clearOutput(prev);
             clearOutput(mf);
             const join = prev.lastOffset;
-            setLine(prev, latexOf(prev) + latexOf(mf));
+            setLine(prev, joinLatex(latexOf(prev), latexOf(mf)));
             mf.remove();
             prev.focus();
             prev.position = join;
@@ -1008,11 +1011,11 @@
         if (e.key === "Delete" && atEnd && isCont(next)) { stop(); focusLine(next, "start"); next.executeCommand("deleteForward"); return; }
         if (e.key === "Delete" && atEnd && next) {
             stop();
-            if (!joinFits(mf, latexOf(mf) + latexOf(next))) return;
+            if (!joinFits(mf, joinLatex(latexOf(mf), latexOf(next)))) return;
             clearOutput(mf);
             clearOutput(next);
             const join = mf.lastOffset;
-            setLine(mf, latexOf(mf) + latexOf(next), join);
+            setLine(mf, joinLatex(latexOf(mf), latexOf(next)), join);
             next.remove();
             reflow(mf);
             record();
