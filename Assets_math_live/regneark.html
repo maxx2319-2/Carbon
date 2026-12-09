@@ -544,17 +544,22 @@
         moveFocus(sel.focus);
     }
 
+    function selectedParts() {
+        const [a, b] = ordered(), all = lines(), parts = [];
+        for (const mf of all.slice(all.indexOf(a.mf), all.indexOf(b.mf) + 1)) {
+            const raw = clean(mf, mf.getValue(mf === a.mf ? a.offset : 0, mf === b.mf ? b.offset : mf.lastOffset, "latex"));
+            if (mf !== a.mf && isCont(mf)) parts.at(-1)[1] = joinLatex(parts.at(-1)[1], raw); else parts.push([mf, raw]);
+        }
+        return parts;
+    }
+
     function selectedText() {
-        const [a, b] = ordered(), all = lines();
-        return all.slice(all.indexOf(a.mf), all.indexOf(b.mf) + 1)
-            .map(mf => clean(mf, mf.getValue(mf === a.mf ? a.offset : 0, mf === b.mf ? b.offset : mf.lastOffset, "latex")))
-            .join("\n");
+        return selectedParts().map(([, raw]) => raw).join("\n");
     }
 
     function selectedRows() {
-        const [a, b] = ordered(), all = lines(), part = all.slice(all.indexOf(a.mf), all.indexOf(b.mf) + 1);
-        const top = Math.min(...part.map(depthOf));
-        return part.map(mf => [modeOf(mf) === "picture" ? mf.picture : clean(mf, mf.getValue(mf === a.mf ? a.offset : 0, mf === b.mf ? b.offset : mf.lastOffset, "latex")), modeOf(mf), mf.style.fontSize, depthOf(mf) - top]);
+        const parts = selectedParts(), top = Math.min(...parts.map(([mf]) => depthOf(mf)));
+        return parts.map(([mf, raw]) => [modeOf(mf) === "picture" ? mf.picture : raw, modeOf(mf), mf.style.fontSize, depthOf(mf) - top]);
     }
 
     function deleteSel() {
@@ -578,17 +583,17 @@
         const text = selectedText();
         e.clipboardData.setData("text/plain", text);
         e.clipboardData.setData("text/html", `<pre data-carbon-lines="${JSON.stringify(selectedRows()).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>`);
-        if (cut) { deleteSel(); record(); }
+        if (cut) { reflow(deleteSel()); record(); }
     }
 
     function onPaste(e) {
         const text = e.clipboardData.getData("text/plain").replace(/\r/g, "");
-        if (!sel && !text.includes("\n") && isText(e.currentTarget)) { e.preventDefault(); e.stopPropagation(); e.currentTarget.insert(text, { insertionMode: "replaceSelection", mode: "text", format: "text" }); return; }
-        if (!sel && (isOut(e.currentTarget) || ["picture", "pagebreak"].includes(modeOf(e.currentTarget)) || !text.includes("\n"))) return;
+        const carbon = new DOMParser().parseFromString(e.clipboardData.getData("text/html"), "text/html").querySelector("pre[data-carbon-lines]");
+        if (!sel && !carbon && !text.includes("\n") && isText(e.currentTarget)) { e.preventDefault(); e.stopPropagation(); e.currentTarget.insert(text, { insertionMode: "replaceSelection", mode: "text", format: "text" }); return; }
+        if (!sel && (isOut(e.currentTarget) || ["picture", "pagebreak"].includes(modeOf(e.currentTarget)) || !carbon && !text.includes("\n"))) return;
         e.preventDefault();
         e.stopPropagation();
         const mf = sel ? deleteSel() : e.currentTarget;
-        const carbon = new DOMParser().parseFromString(e.clipboardData.getData("text/html"), "text/html").querySelector("pre[data-carbon-lines]");
         let rows = null;
         if (carbon) try { rows = JSON.parse(carbon.dataset.carbonLines); } catch {}
         if (!Array.isArray(rows) || !rows.length || !rows.every(Array.isArray)) rows = text.split("\n").map(raw => [raw.replace(/[\\%#&$\{\}]/g, c => c === "\\" ? "\\backslash " : "\\" + c)]);
@@ -606,14 +611,17 @@
         else if (!before) { const [raw, m, size] = rows.shift(); applyMode(mf, m); mf.style.fontSize = size; setLine(mf, raw); }
         else setLine(mf, before);
         let last = mf;
+        const made = [mf];
         for (const [raw, m = mode, size = "", rel = 0] of rows) {
             last = newLine(last, raw, m, size);
+            made.push(last);
             if (depth + rel) last.dataset.depth = Math.min(depth + rel, 3); else delete last.dataset.depth;
         }
         const end = last.lastOffset;
         if (after) setLine(last, joinLatex(latexOf(last), after), end);
         last.focus();
         last.position = end;
+        made.forEach(reflow);
         record();
     }
 
@@ -908,7 +916,7 @@
                     const replay = new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, altKey: e.altKey, cancelable: true });
                     keep.dispatchEvent(replay);
                     if (!replay.defaultPrevented) keep.executeCommand(["typedText", e.key]);
-                }
+                } else reflow(keep);
                 record();
                 return;
             }
@@ -1943,7 +1951,7 @@
 
     function spellSchedule(mf) {
         if (!spell.pending.size) requestAnimationFrame(() => { for (const m of spell.pending) spellPaint(m); spell.pending.clear(); });
-        spell.pending.add(mf);
+        for (const row of paragraphOf(mf)) spell.pending.add(row);
     }
 
     function spellChanged(before, after) {
@@ -2155,18 +2163,43 @@
 
     const grammarKey = (chars, g) => g.rule + ":" + chars.slice(g.start, g.end).join("");
 
+    function paragraphOf(mf) {
+        let head = mf;
+        while (isCont(head)) head = prevLine(head);
+        const rows = [head];
+        for (let next = nextLine(head); isCont(next); next = nextLine(next)) rows.push(next);
+        return rows;
+    }
+
     function grammarIssues(mf, all = false) {
         if (!spell.grammar || isOut(mf) || !isText(mf)) return [];
-        const chars = spellChars(mf), typing = !all && document.activeElement === mf && mf.selectionIsCollapsed ? mf.position : -1;
-        return grammar.check(chars, spell.grammar).filter(g => !(typing >= g.start && typing <= g.end) && !spell.skipped.has(grammarKey(chars, g)) && !(g.rule === "P1" && (isCont(nextLine(mf)) || !all && document.activeElement === mf)));
+        const rows = paragraphOf(mf), per = rows.map(spellChars), chars = per.flat(), active = document.activeElement;
+        const offset = row => per.slice(0, rows.indexOf(row)).reduce((n, c) => n + c.length, 0);
+        const from = offset(mf), to = from + per[rows.indexOf(mf)].length;
+        const typing = !all && rows.includes(active) && active.selectionIsCollapsed ? offset(active) + active.position : -1;
+        return grammar.check(chars, spell.grammar)
+            .filter(g => !(typing >= g.start && typing <= g.end) && !spell.skipped.has(grammarKey(chars, g)) && !(g.rule === "P1" && !all && rows.includes(active)) && g.start < to && g.end > from)
+            .map(g => ({ ...g, from: g.start, to: g.end, start: Math.max(g.start, from) - from, end: Math.min(g.end, to) - from, rows, chars, key: grammarKey(chars, g) }));
+    }
+
+    function grammarFix(g) {
+        let base = 0;
+        for (const row of g.rows) {
+            if (g.fix.start >= base && g.fix.end <= base + row.lastOffset) return spellReplace(row, { start: g.fix.start - base, end: g.fix.end - base }, g.fix.text);
+            base += row.lastOffset;
+        }
+        const head = g.rows[0];
+        setLine(head, g.rows.map(latexOf).reduce(joinLatex));
+        g.rows.slice(1).forEach(row => row.remove());
+        spellReplace(head, g.fix, g.fix.text);
+        reflow(head);
     }
 
     function closeSpellMenu() { spellMenu.style.display = "none"; }
 
     function openGrammarMenu(mf, g, x, y) {
-        const chars = spellChars(mf);
-        const fixed = [...chars.slice(g.start, g.fix.start), ...g.fix.text, ...chars.slice(g.fix.end, g.end)].map(c => c ?? "…").join("").trim();
-        showSpellMenu([[g.message, null, "note"], null, [fixed || "Ret", () => { spellReplace(mf, g.fix, g.fix.text); record(); }, "fix"], ["Ignorer", () => { spell.skipped.add(grammarKey(chars, g)); lines().forEach(spellSchedule); }]], x, y);
+        const fixed = [...g.chars.slice(g.from, g.fix.start), ...g.fix.text, ...g.chars.slice(g.fix.end, g.to)].map(c => c ?? "…").join("").trim();
+        showSpellMenu([[g.message, null, "note"], null, [fixed || "Ret", () => { grammarFix(g); record(); }, "fix"], ["Ignorer", () => { spell.skipped.add(g.key); lines().forEach(spellSchedule); }]], x, y);
     }
 
     function openSpellMenu(mf, w, x, y) {

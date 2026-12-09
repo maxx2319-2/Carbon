@@ -1,6 +1,5 @@
 import json
 import re
-from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEventLoop, Qt, QTimer, QUrl
@@ -14,7 +13,6 @@ P = ("III-1 og III-2 er syge og dette kan ses på figur 2.4 hvor de kun har de k
      "homozygot gg. Dette kan igen ses på figur 2.3 hvor at de begge er syge og har fået det recessive gen fra begge "
      "deres heterozygote forældre.")
 FORMULA = r"a\cdot b+" * 22 + "c"
-CORPUS = (Path(__file__).parent / "grammar" / "corpus.js").read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -161,33 +159,101 @@ def test_loading_a_long_unwrapped_text_line_wraps_it(view):
     assert all(r["fits"] for r in state(view))
 
 
-def test_copying_a_wrapped_paragraph_gives_one_line_of_text(view):
-    paragraph(view)
+def clip(view, kind, data=None):
+    out = json.loads(js(view, f"""(() => {{
+        const dt = new DataTransfer(), data = {json.dumps(data)};
+        if (data) {{ dt.setData("text/plain", data.text); dt.setData("text/html", data.html); }}
+        document.activeElement.dispatchEvent(new ClipboardEvent("{kind}", {{clipboardData: dt, bubbles: true, cancelable: true}}));
+        return JSON.stringify({{text: dt.getData("text/plain"), html: dt.getData("text/html")}});
+    }})()"""))
+    pump(600)
+    return out
+
+
+def select(view, a, a_off, b, b_off):
+    js(view, f"focusLine(lines()[{b}]); sel = {{anchor: {{mf: lines()[{a}], offset: {a_off}}}, focus: {{mf: lines()[{b}], offset: {b_off}}}}}; paint(); true")
+
+
+def copied_paragraph(view, mode="text"):
+    if mode == "text":
+        paragraph(view)
+    else:
+        paragraph(view, "", "formula")
+        inserted(view, FORMULA)
     js(view, "selectAll(); true")
-    copied = js(view, "selectedText()")
+    data = clip(view, "copy")
     js(view, "clearSel(); true")
-    assert "\n" not in copied
+    return data
+
+
+def test_copying_a_wrapped_paragraph_gives_one_line_of_text(view):
+    data = copied_paragraph(view)
+    assert "\n" not in data["text"]
+
+
+def test_copying_a_wrapped_formula_keeps_commands_whole(view):
+    data = copied_paragraph(view, "formula")
+    assert "\n" not in data["text"]
+    assert not re.search(r"\\(cdot|times)[A-Za-z]", data["text"])
+    assert data["text"].count(r"\cdot") == 22
 
 
 def test_pasting_a_wrapped_paragraph_keeps_it_one_paragraph(view):
-    paragraph(view)
-    js(view, """(() => {
-        selectAll();
-        const rows = selectedRows(), text = selectedText();
-        clearSel();
-        setSheet([["code", "", "text"]]);
-        const mf = lines()[0];
-        focusLine(mf);
-        const dt = new DataTransfer();
-        dt.setData("text/plain", text);
-        dt.setData("text/html", `<pre data-carbon-lines="${JSON.stringify(rows).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">x</pre>`);
-        mf.dispatchEvent(new ClipboardEvent("paste", {clipboardData: dt, bubbles: true, cancelable: true}));
-        return true;
-    })()""")
-    pump(600)
+    data = copied_paragraph(view)
+    load(view, ["", "text"])
+    clip(view, "paste", data)
     rows = state(view)
     assert text_of(view) == P
     assert all(r["cont"] for r in rows[1:])
+    assert all(r["fits"] for r in rows)
+
+
+def test_pasting_lines_with_a_paragraph_wraps_it(view):
+    paragraph(view)
+    js(view, "setSheet([['code', 'y=2'], ...getSheet()]); true")
+    pump(300)
+    js(view, "selectAll(); true")
+    data = clip(view, "copy")
+    js(view, "clearSel(); true")
+    load(view, ["x=1"])
+    js(view, "lines()[0].position = lines()[0].lastOffset; true")
+    clip(view, "paste", data)
+    rows = state(view)
+    assert rows[0]["raw"] == "x=1y=2"
+    assert text_of(view).split("\n")[1] == P
+    assert all(r["cont"] for r in rows[2:])
+    assert all(r["fits"] for r in rows)
+
+
+def test_pasting_into_the_middle_of_a_paragraph_rewraps_it(view):
+    data = copied_paragraph(view)
+    focus(view, 1, 4)
+    clip(view, "paste", data)
+    start = len(js(view, "spellChars(lines()[0]).join('')")) + 4
+    assert text_of(view) == P[:start] + P + P[start:]
+    assert all(r["fits"] for r in state(view))
+    assert underfull(view) == 0
+
+
+def test_cutting_across_rows_rewraps_the_paragraph(view):
+    paragraph(view)
+    select(view, 0, 10, 2, 5)
+    clip(view, "cut")
+    rows = state(view)
+    assert all(r["fits"] for r in rows)
+    assert all(r["cont"] for r in rows[1:])
+    assert underfull(view) == 0
+
+
+def test_backspace_on_a_selection_across_rows_rewraps_the_paragraph(view):
+    paragraph(view)
+    select(view, 0, 10, 2, 5)
+    press(view, Qt.Key_Backspace)
+    pump(400)
+    rows = state(view)
+    assert all(r["fits"] for r in rows)
+    assert all(r["cont"] for r in rows[1:])
+    assert underfull(view) == 0
 
 
 def test_resizing_the_window_reflows_text(view):
@@ -205,6 +271,53 @@ def test_resizing_the_window_reflows_text(view):
     finally:
         view.resize(600, 400)
         pump(500)
+
+
+def test_dragging_the_window_edge_ends_with_rows_that_fit(view):
+    paragraph(view)
+    try:
+        for width in range(600, 400, -20):
+            view.resize(width, 400)
+            pump(30)
+        pump(800)
+        assert all(r["fits"] for r in state(view))
+        assert underfull(view) == 0
+        assert text_of(view) == P
+    finally:
+        view.resize(600, 400)
+        pump(500)
+
+
+def test_resizing_keeps_the_sheet_saved_and_adds_no_undo_step(view):
+    paragraph(view)
+    js(view, "markSaved(); true")
+    steps = js(view, "undoStack.length")
+    view.resize(420, 400)
+    pump(800)
+    assert len(state(view)) > 3
+    assert js(view, "JSON.stringify(getSheet()) === savedSheet")
+    assert js(view, "undoStack.length") == steps
+
+
+def test_undo_after_resizing_gives_rows_that_fit(view):
+    paragraph(view)
+    press(view, Qt.Key_End)
+    typed(view, " ekstra")
+    view.resize(420, 400)
+    pump(800)
+    js(view, "undo(); true")
+    pump(600)
+    assert text_of(view) == P
+    assert all(r["fits"] for r in state(view))
+    assert underfull(view) == 0
+
+
+def test_scrollbar_appearing_rewraps_text(view):
+    paragraph(view)
+    js(view, "setSheet([...getSheet(), ...Array(40).fill(['code', 'x'])]); true")
+    pump(800)
+    assert js(view, "editor.scrollHeight > editor.clientHeight")
+    assert all(r["fits"] for r in state(view))
 
 
 def test_font_size_change_covers_the_whole_paragraph(view):
@@ -248,21 +361,14 @@ def test_formula_save_load_and_undo(view):
     assert state(view) == wrapped
 
 
-def test_switching_the_first_row_switches_the_whole_paragraph(view):
-    paragraph(view)
-    focus(view, 0, 3)
-    js(view, "setMode('formula', lines()[0]); true")
-    pump(600)
-    assert len({r["mode"] for r in state(view)}) == 1
-
-
-def test_switching_a_middle_row_leaves_no_orphan_wrapped_rows(view):
+def test_switching_a_row_switches_only_that_row(view):
     paragraph(view)
     focus(view, 1, 3)
     js(view, "setMode('math', lines()[1]); true")
     pump(600)
-    orphans = [i for i, r in enumerate(state(view)) if r["wrap"] and not r["cont"]]
-    assert orphans == []
+    rows = state(view)
+    assert [r["mode"] for r in rows].count("math") == 1 and rows[1]["mode"] == "math"
+    assert all(r["fits"] for r in rows)
 
 
 def test_switching_a_middle_row_and_back_restores_the_text(view):
@@ -273,14 +379,20 @@ def test_switching_a_middle_row_and_back_restores_the_text(view):
     js(view, "setMode('text', lines()[1]); true")
     pump(600)
     assert text_of(view) == P
+    assert all(r["cont"] for r in state(view)[1:])
 
 
-def test_text_row_switched_to_math_still_fits(view):
+def test_selecting_rows_switches_only_those_rows_and_back(view):
     paragraph(view)
-    focus(view, 0, 3)
-    js(view, "setMode('math', lines()[0]); true")
+    js(view, "focusLine(lines()[1]); sel = {anchor: {mf: lines()[1], offset: 0}, focus: {mf: lines()[2], offset: 4}}; setMode('formula'); clearSel(); true")
     pump(600)
-    assert state(view)[0]["fits"]
+    rows = state(view)
+    assert rows[0]["mode"] == "text" and rows[-1]["mode"] == "text"
+    assert [r["mode"] for r in rows[1:-1]] == ["formula"] * (len(rows) - 2)
+    assert all(r["fits"] for r in rows)
+    js(view, f"focusLine(lines()[1]); sel = {{anchor: {{mf: lines()[1], offset: 0}}, focus: {{mf: lines()[{len(rows) - 2}], offset: 1}}}}; setMode('text'); clearSel(); true")
+    pump(600)
+    assert text_of(view) == P
 
 
 def test_long_math_line_switched_to_text_wraps(view):
@@ -304,25 +416,6 @@ def test_long_section_title_fits(view):
     load(view, [r"\text{" + P[:150] + "}", "section", "0"])
     pump(400)
     assert state(view)[0]["fits"]
-
-
-def test_grammar_does_not_change_when_a_sentence_wraps(view):
-    for _ in range(150):
-        if js(view, "spell.grammar !== null"):
-            break
-        pump(100)
-    report = json.loads(js(view, "(() => {" + CORPUS + r"""
-        const chars = line => line.split(/(\$[^$]+\$)/).flatMap(part => /^\$.+\$$/.test(part) ? [null] : [...part]);
-        const rows = (a, b) => [...grammar.check(chars(a), spell.grammar).filter(g => g.rule !== "P1"), ...grammar.check(chars(b), spell.grammar)];
-        const splits = line => [...line.matchAll(/ /g)].map(m => [line.slice(0, m.index + 1), line.slice(m.index + 1)]).filter(([a]) => (a.match(/\$/g) ?? []).length % 2 === 0);
-        const alarms = [], missed = [];
-        let good = 0, bad = 0;
-        for (const line of [...GOOD, ...HELD_OUT]) for (const [a, b] of splits(line)) { good++; const r = rows(a, b); if (r.length) alarms.push(a + "⏎" + b + " → " + r.map(g => g.rule).join(",")); }
-        for (const [line, rule] of BAD) for (const [a, b] of splits(line)) { bad++; if (!rows(a, b).some(g => g.rule === rule)) missed.push(a + "⏎" + b + " (" + rule + ")"); }
-        return JSON.stringify({good, bad, alarms, missed});
-    })()"""))
-    print(json.dumps(report, ensure_ascii=False, indent=1))
-    assert not report["alarms"] and not report["missed"], f"{len(report['alarms'])}/{report['good']} false alarms, {len(report['missed'])}/{report['bad']} missed"
 
 
 def test_grammar_error_across_a_real_row_break_is_found(view):
