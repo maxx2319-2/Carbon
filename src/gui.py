@@ -1117,6 +1117,8 @@ class _InterpreterBridge(QObject):
 
     @staticmethod
     def evaluate_in_worker(data):
+        load_dict_from_settings("pKa_values", pKa_values)
+        load_dict_from_settings("pKb_values", pKb_values)
         return _InterpreterBridge.evaluate(None, data), threading.active_count() > 1
 
     @Slot(bool, bool, str, str)
