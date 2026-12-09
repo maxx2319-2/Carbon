@@ -164,7 +164,7 @@ def round_pH(x, inputs):
 
 
 class FunctionPlot:
-    def __init__(self,exprs, start =-10,end=10):
+    def __init__(self,exprs, start =-10,end=10, x_unit = None, y_unit = None):
         x = sympy.Symbol("x")
         for expr in exprs:
             if expr.free_symbols - {x}:
@@ -173,6 +173,8 @@ class FunctionPlot:
         self.functions = [{"js":sympy.jscode(expr),"label" : sympy.latex(expr)} for expr in exprs]
         self.start = start
         self.end = end
+        self.x_unit = x_unit
+        self.y_unit = y_unit
 
 
 

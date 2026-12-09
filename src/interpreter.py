@@ -38,7 +38,8 @@ def round_quantity(quant,inputs):
 def _Quantity_to_Sympy_Bridge(q):
     if len(q.current_units) != 0:
         q = quantity.si_convert(q)
-        return sympy.nsimplify(q.value) * sympy.Mul(*(DIMENSION_SYMBOLS[d] ** sympy.nsimplify(p) for d, p in q.dimension.items()))
+        value = sympy.nsimplify(q.value)
+        return (value if value.is_Integer else sympy.Float(q.value)) * sympy.Mul(*(DIMENSION_SYMBOLS[d] ** sympy.nsimplify(p) for d, p in q.dimension.items()))
     else: return sympy.nsimplify(q.value)
 
 def _Sympy_to_Quantity_Bridge(s):
@@ -162,6 +163,7 @@ class EV:
         self._pattern_dirty = True
         self.custom_funcsions = {}
         self.custom_exprs = {}
+        self.custom_displays = {}
         self.functions = [
             "Help",
             "Afstem",
@@ -380,6 +382,7 @@ class EV:
                             temp_interpreter = EV()
                             temp_interpreter.variables = dict(self.variables)
                             temp_interpreter.custom_funcsions = self.custom_funcsions
+                            temp_interpreter.custom_displays = self.custom_displays
                             temp_interpreter.custom_exprs = self.custom_exprs
                             users_i = self.variables.get("i")
                             temp_lines = "\n".join(lines[l1 - 1 : l2])
@@ -532,6 +535,7 @@ class EV:
                             pc += 1
 
                         case 'Plot':
+                            x_unit = None
                             start = None
                             end = None
                             functions = []
@@ -548,16 +552,51 @@ class EV:
                                     start,end = interval.split(",")
                                     if start == "" or end == "":
                                         raise ValueError(self.error_text["Plot"])
-                                    start = self.input_prep(start).value
-                                    end = self.input_prep(end).value
+                                    start_q = parser.evaluate(self.prep_ev(start))
+                                    end_q = parser.evaluate(self.prep_ev(end))
+                                    x_unit = quantity(1, start_q.dimension, start_q.current_units)
+                                    if end_q.dimension != start_q.dimension:
+                                        raise ValueError(self.error_text["Plot"])
+                                    start = start_q.value
+                                    end = quantity.si_convert(end_q).value / quantity.si_convert(x_unit).value
                                     if start >= end:
                                         raise ValueError(self.error_text["Plot"])
                                 else:
-                                    functions.append(self.prep_sympy(part))
+                                    functions.append(part)
+
+                            for text in functions:
+                                for u in re.findall(r"(?<!\w)x\s*\[([^\]]*)\]", text):
+                                    q = quantity.create_quantity(1, u)
+                                    if x_unit is None or not x_unit.current_units:
+                                        x_unit = q
+                                    elif q.dimension != x_unit.dimension:
+                                        raise ValueError("x har ikke samme enhed overalt")
+                            functions = [re.sub(r"(?<!\w)x\s*\[[^\]]*\]", "x", text) for text in functions]
+
+                            x = sympy.Symbol("x")
+                            probe_x = start + (end - start) * 0.37 if start is not None else 0.37
+                            y_unit = None
+                            plain = []
+                            for text in functions:
+                                expr = self.prep_sympy(text, units = True, skip = ("x",))
+                                if x_unit is not None:
+                                    expr = expr.subs(x, x * _Quantity_to_Sympy_Bridge(x_unit))
+                                probe = self.from_sympy(expr.subs(x, probe_x))
+                                unit = quantity(1, probe.dimension, probe.current_units) if isinstance(probe, quantity) else None
+                                if not plain:
+                                    y_unit = unit
+                                elif (unit.dimension if unit else {}) != (y_unit.dimension if y_unit else {}):
+                                    raise ValueError("Funktionerne har ikke samme enhed")
+                                if y_unit is not None:
+                                    expr = expr / _Quantity_to_Sympy_Bridge(y_unit)
+                                plain.append(expr.subs({d: 1 for d in DIMENSION_SYMBOLS.values()}))
+
+                            x_text = str(x_unit).partition(" ")[2] or None
+                            y_text = str(y_unit).partition(" ")[2] or None
                             if start is not None:
-                                 output[pc] = utils.FunctionPlot(functions,start,end)
+                                 output[pc] = utils.FunctionPlot(plain,start,end,x_text,y_text)
                             else:
-                                output[pc] = utils.FunctionPlot(functions)
+                                output[pc] = utils.FunctionPlot(plain, x_unit = x_text, y_unit = y_text)
                             pc += 1
 
                         case 'Regression':
@@ -1016,13 +1055,16 @@ class EV:
                                 saved = self.variables
                                 self.variables = {k: v for k, v in saved.items() if k not in {str(s) for s in args}}
                                 self._invalidate_pattern()
+                                raw = b
                                 b = self.prep_ev(b)
                                 self.variables = saved
                                 self._invalidate_pattern()
-                                expr = safe_parse(b, {**SYMPY_FUNCTIONS, "π": sympy.pi, **{str(s): s for s in args}})
+                                text, units = self.sympy_units(raw, skip = {str(s) for s in args})
+                                expr = safe_parse(text, {**SYMPY_FUNCTIONS, "π": sympy.pi, **units, **{str(s): s for s in args}})
                                 self.custom_exprs[fm[1]] = sympy.Lambda(tuple(args), expr)
                                 self.custom_funcsions[fm[1]] = lambda *vals, names=[str(s) for s in args], body=b: parser.evaluate(body, self.custom_funcsions, dict(zip(names, vals)))
                                 display = safe_parse(b, {**{n: sympy.Function(n) for n in {**SYMPY_FUNCTIONS, **self.custom_exprs}}, "π": sympy.pi, **{str(s): s for s in args}})
+                                self.custom_displays[fm[1]] = display
                                 output[pc] = sympy.Eq(sympy.Function(fm[1])(*args), display, evaluate=False)
                                 pc += 1
                                 continue
@@ -1120,18 +1162,20 @@ class EV:
         expr = re.sub(r"\[([^\]]*)\]", r" (\1)", expr)
         return expr
 
-    def sympy_units(self,text):
+    def sympy_units(self,text, skip = ()):
         names = {}
         def add(q):
             name= f"Qenh{len(names)}"
             names[name] = _Quantity_to_Sympy_Bridge(q)
             return f"({name})"
         text = re.sub(r"(?<![\d.^-])(\d+(?:\.\d+)?)\[([^\]]*)\]", lambda m: add(quantity.create_quantity(float(m[1]), m[2])), text)
-        text = re.sub(r"\[([^\]]*)\]", lambda m: "*" + add(quantity.create_quantity(1.0, m[1])), text)
+        text = re.sub(r"\*?\s*\[([^\]]*)\]", lambda m: "*" + add(quantity.create_quantity(1.0, m[1])), text)
         for char, (number, unit) in parser.CONSTANTS.items():
             if char not in ("π", "ℯ", "oo") and char in text:
                 text = text.replace(char, add(quantity.create_quantity(number, unit)))
         for name, var in self.variables.items():
+            if name in skip:
+                continue
             if var.var_type.lower() == "quantity":
                 number, _, unit = str(var.value).partition(" ")
                 names[name] = _Quantity_to_Sympy_Bridge(quantity.create_quantity(float(number), unit))
@@ -1146,10 +1190,10 @@ class EV:
 
     
     
-    def prep_sympy(self, expr,units = False):
+    def prep_sympy(self, expr,units = False, skip = ()):
         names = {}
         if units:
-            expr, names = self.sympy_units(expr)
+            expr, names = self.sympy_units(expr, skip)
         funcs = {**SYMPY_FUNCTIONS, **self.custom_exprs, **names}
         if "=" in expr:
             lhs, rhs = expr.split("=",maxsplit = 1)

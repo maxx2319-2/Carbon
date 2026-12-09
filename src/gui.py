@@ -1036,6 +1036,8 @@ def Latex_to_calc(s: str) -> str:
 
     return s.strip().replace("\x00", "_").replace("\x01", "{").replace("\x02", "}")
 
+def sympy_to_latex(value):
+    return re.sub(r"([0-9]\}*) (\{[0-9])", r"\1 \\cdot \2", sympy.latex(value))
 
 def calc_to_latex(s) -> str:
     s = str(s).replace("{", "\x01").replace("}", "\x02")
@@ -1207,11 +1209,11 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, sympy.Basic) and not isinstance(value, sympy.Float):
-                        rows.append(["result", r"\Rightarrow\:" + sympy.latex(value)])
+                        rows.append(["result", r"\Rightarrow\:" + sympy_to_latex(value)])
                         continue
 
                     if isinstance(value, utils.FunctionPlot):
-                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end})])
+                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end, "xUnit": value.x_unit, "yUnit": value.y_unit})])
                         continue
 
                     if isinstance(value, Figure):
@@ -1244,7 +1246,7 @@ class _InterpreterBridge(QObject):
             else:
                 defs.append(name + "=" + calc_to_latex(v.value))
         for k, f in ev.custom_exprs.items():
-            defs.append(k + r"\left(" + ",".join(map(sympy.latex, f.variables)) + r"\right)=" + sympy.latex(f.expr))
+            defs.append(k + r"\left(" + ",".join(map(sympy.latex, f.variables)) + r"\right)=" + sympy_to_latex(ev.custom_displays[k]))
         rows.append(["defs", json.dumps(defs)])
         return json.dumps(rows)
 
