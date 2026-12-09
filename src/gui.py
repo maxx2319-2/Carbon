@@ -1036,6 +1036,13 @@ def Latex_to_calc(s: str) -> str:
 
     return s.strip().replace("\x00", "_").replace("\x01", "{").replace("\x02", "}")
 
+def vector_to_latex(v):
+    unit = str(v.unit).partition(" ")[2]
+    return r"\begin{pmatrix}" + r"\\".join(calc_to_latex(c) for c in v.cordinates) + r"\end{pmatrix}" + (r"\ " + calc_to_latex(unit) if unit else "")
+
+
+def sympy_to_latex(value):
+    return re.sub(r"([0-9]\}*) (\{[0-9])", r"\1 \\cdot \2", sympy.latex(value))
 
 def calc_to_latex(s) -> str:
     s = str(s).replace("{", "\x01").replace("}", "\x02")
@@ -1110,6 +1117,8 @@ class _InterpreterBridge(QObject):
 
     @staticmethod
     def evaluate_in_worker(data):
+        load_dict_from_settings("pKa_values", pKa_values)
+        load_dict_from_settings("pKb_values", pKb_values)
         return _InterpreterBridge.evaluate(None, data), threading.active_count() > 1
 
     @Slot(bool, bool, str, str)
@@ -1199,7 +1208,7 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, Vector):
-                        rows.append(["result", r"\Rightarrow\:\begin{pmatrix}" + r"\\".join(calc_to_latex(c) for c in value.cordinates) + r"\end{pmatrix}"])
+                        rows.append(["result", r"\Rightarrow\:" + vector_to_latex(value)])
                         continue
 
                     if isinstance(value, dict):
@@ -1207,11 +1216,11 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, sympy.Basic) and not isinstance(value, sympy.Float):
-                        rows.append(["result", r"\Rightarrow\:" + sympy.latex(value)])
+                        rows.append(["result", r"\Rightarrow\:" + sympy_to_latex(value)])
                         continue
 
                     if isinstance(value, utils.FunctionPlot):
-                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end})])
+                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end, "xUnit": value.x_unit, "yUnit": value.y_unit})])
                         continue
 
                     if isinstance(value, Figure):
@@ -1238,13 +1247,13 @@ class _InterpreterBridge(QObject):
         for k, v in ev.variables.items():
             name = sympy.latex(sympy.Symbol(k.removesuffix("_vec")))
             if isinstance(v.value, Vector):
-                defs.append(rf"\overrightarrow{{{name}}}=\begin{{pmatrix}}" + r"\\".join(calc_to_latex(c) for c in v.value.cordinates) + r"\end{pmatrix}")
+                defs.append(rf"\overrightarrow{{{name}}}=" + vector_to_latex(v.value))
             elif v.var_type == "str":
                 defs.append(name + "=" + latex_text(f'"{v.value}"'))
             else:
                 defs.append(name + "=" + calc_to_latex(v.value))
         for k, f in ev.custom_exprs.items():
-            defs.append(k + r"\left(" + ",".join(map(sympy.latex, f.variables)) + r"\right)=" + sympy.latex(f.expr))
+            defs.append(k + r"\left(" + ",".join(map(sympy.latex, f.variables)) + r"\right)=" + sympy_to_latex(ev.custom_displays[k]))
         rows.append(["defs", json.dumps(defs)])
         return json.dumps(rows)
 
@@ -2484,6 +2493,19 @@ class PersonItem(QGraphicsItem):
         self.changed()
 
 
+def stamtræ_ancestors(person, depth=0):
+    found = {person: depth}
+    if person.child_of and depth < 3:
+        for parent in (person.child_of.father, person.child_of.mother):
+            for ancestor, d in stamtræ_ancestors(parent, depth + 1).items():
+                found[ancestor] = min(d, found.get(ancestor, d))
+    return found
+
+
+def stamtræ_related(a, b):
+    return bool(stamtræ_ancestors(a).keys() & stamtræ_ancestors(b).keys())
+
+
 class CoupleItem(QGraphicsPathItem):
     def __init__(self, father, mother):
         super().__init__()
@@ -2496,8 +2518,13 @@ class CoupleItem(QGraphicsPathItem):
         self.update_path()
 
     def update_path(self):
-        path = QPainterPath(self.father.pos())
-        path.lineTo(self.mother.pos())
+        line = QLineF(self.father.pos(), self.mother.pos())
+        normal = line.normalVector().unitVector()
+        path = QPainterPath()
+        for offset in ((3, -3) if line.length() and stamtræ_related(self.father, self.mother) else (0,)):
+            side = line.translated(QPointF(normal.dx(), normal.dy()) * offset)
+            path.moveTo(side.p1())
+            path.lineTo(side.p2())
         middle = (self.father.pos() + self.mother.pos()) / 2
         for child in self.children:
             top = child.y() - STAMTRÆ_SIZE / 2
@@ -2576,6 +2603,7 @@ def stamtræ_update(scene):
     træ.nodes.clear()
     træ.connections.clear()
     for couple in {couple for person in persons for couple in person.couples}:
+        couple.update_path()
         træ.add_connection("partner", couple.father.name, couple.mother.name)
         for child in couple.children:
             træ.add_connection("child", couple.father.name, child.name)
@@ -2877,7 +2905,7 @@ def stamtræ_panel():
     layout.addLayout(toolbar)
     layout.addWidget(view, stretch=1)
 
-    legend = QLabel("□ rask    ◧ bærer    ■ syg    ·    Delete sletter det valgte")
+    legend = QLabel("□ rask    ◧ bærer    ■ syg    ═ i familie    ·    Delete sletter det valgte")
     legend.setStyleSheet(f"color: {HOVER};")
     layout.addWidget(legend)
 

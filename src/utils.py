@@ -164,7 +164,7 @@ def round_pH(x, inputs):
 
 
 class FunctionPlot:
-    def __init__(self,exprs, start =-10,end=10):
+    def __init__(self,exprs, start =-10,end=10, x_unit = None, y_unit = None):
         x = sympy.Symbol("x")
         for expr in exprs:
             if expr.free_symbols - {x}:
@@ -173,6 +173,8 @@ class FunctionPlot:
         self.functions = [{"js":sympy.jscode(expr),"label" : sympy.latex(expr)} for expr in exprs]
         self.start = start
         self.end = end
+        self.x_unit = x_unit
+        self.y_unit = y_unit
 
 
 
@@ -182,7 +184,7 @@ class FunctionPlot:
 
 
 
-def regretion(f,freturn,params,xs,ys,p0 = None):
+def regretion(f,freturn,params,xs,ys,p0 = None, x_unit = "", y_unit = "", param_units = None):
     fit = {}
     popt, pcov = curve_fit(f,xs,ys,p0 = p0,maxfev = 100000)
     for i,part in enumerate(params): fit[part] = popt[i]
@@ -199,7 +201,12 @@ def regretion(f,freturn,params,xs,ys,p0 = None):
     ax.set_facecolor("#323232")
 
     line_x = np.linspace(min(xs), max(xs), 400)
-    ax.plot(line_x, f(line_x, *popt), color="#00d9ff", linewidth=2.2, label=f"$y = {sympy.latex(rounded)}$\n$R^2 = {r2:.4f}$\nRMSE = {rmse:.4g}")
+    if param_units is None:
+        lines = [f"$y = {sympy.latex(rounded)}$"]
+    else:
+        lines = [f"$y = {sympy.latex(freturn)}$"] + [f"${sympy.latex(p)} = {fit[p]:.4g}$ {param_units[p]}" for p in params]
+    label = "\n".join(lines + [f"$R^2 = {r2:.4f}$", f"RMSE = {rmse:.4g} {y_unit}"])
+    ax.plot(line_x, f(line_x, *popt), color="#00d9ff", linewidth=2.2, label=label)
     ax.scatter(xs, ys, color="#ffffff", s=30, zorder=5)
 
     legend = ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), frameon=False, fontsize="small")
@@ -207,8 +214,8 @@ def regretion(f,freturn,params,xs,ys,p0 = None):
         text.set_color("white")
 
     ax.grid(True, color="#1F1F28", alpha=0.5)
-    ax.set_xlabel("x", color="white")
-    ax.set_ylabel("y", color="white")
+    ax.set_xlabel(f"x [{x_unit}]" if x_unit else "x", color="white")
+    ax.set_ylabel(f"y [{y_unit}]" if y_unit else "y", color="white")
     ax.tick_params(colors="white")
     for spine in ax.spines.values():
         spine.set_color("#555566")
