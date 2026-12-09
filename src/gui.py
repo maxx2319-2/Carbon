@@ -2484,6 +2484,19 @@ class PersonItem(QGraphicsItem):
         self.changed()
 
 
+def stamtræ_ancestors(person, depth=0):
+    found = {person: depth}
+    if person.child_of and depth < 3:
+        for parent in (person.child_of.father, person.child_of.mother):
+            for ancestor, d in stamtræ_ancestors(parent, depth + 1).items():
+                found[ancestor] = min(d, found.get(ancestor, d))
+    return found
+
+
+def stamtræ_related(a, b):
+    return bool(stamtræ_ancestors(a).keys() & stamtræ_ancestors(b).keys())
+
+
 class CoupleItem(QGraphicsPathItem):
     def __init__(self, father, mother):
         super().__init__()
@@ -2496,8 +2509,13 @@ class CoupleItem(QGraphicsPathItem):
         self.update_path()
 
     def update_path(self):
-        path = QPainterPath(self.father.pos())
-        path.lineTo(self.mother.pos())
+        line = QLineF(self.father.pos(), self.mother.pos())
+        normal = line.normalVector().unitVector()
+        path = QPainterPath()
+        for offset in ((3, -3) if line.length() and stamtræ_related(self.father, self.mother) else (0,)):
+            side = line.translated(QPointF(normal.dx(), normal.dy()) * offset)
+            path.moveTo(side.p1())
+            path.lineTo(side.p2())
         middle = (self.father.pos() + self.mother.pos()) / 2
         for child in self.children:
             top = child.y() - STAMTRÆ_SIZE / 2
@@ -2576,6 +2594,7 @@ def stamtræ_update(scene):
     træ.nodes.clear()
     træ.connections.clear()
     for couple in {couple for person in persons for couple in person.couples}:
+        couple.update_path()
         træ.add_connection("partner", couple.father.name, couple.mother.name)
         for child in couple.children:
             træ.add_connection("child", couple.father.name, child.name)
@@ -2877,7 +2896,7 @@ def stamtræ_panel():
     layout.addLayout(toolbar)
     layout.addWidget(view, stretch=1)
 
-    legend = QLabel("□ rask    ◧ bærer    ■ syg    ·    Delete sletter det valgte")
+    legend = QLabel("□ rask    ◧ bærer    ■ syg    ═ i familie    ·    Delete sletter det valgte")
     legend.setStyleSheet(f"color: {HOVER};")
     layout.addWidget(legend)
 
