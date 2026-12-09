@@ -1036,6 +1036,11 @@ def Latex_to_calc(s: str) -> str:
 
     return s.strip().replace("\x00", "_").replace("\x01", "{").replace("\x02", "}")
 
+def vector_to_latex(v):
+    unit = str(v.unit).partition(" ")[2]
+    return r"\begin{pmatrix}" + r"\\".join(calc_to_latex(c) for c in v.cordinates) + r"\end{pmatrix}" + (r"\ " + calc_to_latex(unit) if unit else "")
+
+
 def sympy_to_latex(value):
     return re.sub(r"([0-9]\}*) (\{[0-9])", r"\1 \\cdot \2", sympy.latex(value))
 
@@ -1201,7 +1206,7 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, Vector):
-                        rows.append(["result", r"\Rightarrow\:\begin{pmatrix}" + r"\\".join(calc_to_latex(c) for c in value.cordinates) + r"\end{pmatrix}"])
+                        rows.append(["result", r"\Rightarrow\:" + vector_to_latex(value)])
                         continue
 
                     if isinstance(value, dict):
@@ -1240,7 +1245,7 @@ class _InterpreterBridge(QObject):
         for k, v in ev.variables.items():
             name = sympy.latex(sympy.Symbol(k.removesuffix("_vec")))
             if isinstance(v.value, Vector):
-                defs.append(rf"\overrightarrow{{{name}}}=\begin{{pmatrix}}" + r"\\".join(calc_to_latex(c) for c in v.value.cordinates) + r"\end{pmatrix}")
+                defs.append(rf"\overrightarrow{{{name}}}=" + vector_to_latex(v.value))
             elif v.var_type == "str":
                 defs.append(name + "=" + latex_text(f'"{v.value}"'))
             else:

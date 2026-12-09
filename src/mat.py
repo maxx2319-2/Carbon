@@ -1,39 +1,53 @@
 import math
 from matplotlib.figure import Figure
 import numpy as np
+from quantity import quantity
 
+
+
+def unit_of(q):
+    return quantity(1,q.dimension,q.current_units)
+
+def factor(a, b):
+    return quantity.si_convert(a).value / quantity.si_convert(b).value
 
 class Vector:
-    def __init__(self,cordinates):
-        self.cordinates = cordinates 
+    def __init__(self,cordinates, unit = None):
+        unit = quantity.simplify_units(unit or quantity(1, {}, {}))
+        self.cordinates = [float(c) * unit.value + 0.0 for c in cordinates]
+        self.unit = unit_of(unit)
+
+    @staticmethod
+    def from_quantities(values):
+        if any(isinstance(v, Vector) for v in values):
+            raise ValueError("en vektor kan ikke indeholde en vektor")
+        unit = unit_of(values[0])
+        if any(v.dimension != unit.dimension for v in values):
+            raise ValueError("alle koordinater i en vektor skal have samme enhed")
+        return Vector([factor(v, unit) for v in values], unit)
 
 
     def __str__(self):
-          v = ", ".join(self.cordinates)
-          return "{" + v + "}"
+          v = "{" + ", ".join(str(c) for c in self.cordinates) + "}"
+          unit = str(self.unit).partition(" ")[2]
+          return f"{v}[{unit}]" if unit else v
+
+    def converted(self, other):
+        if len(self) != len(other):
+            raise ValueError("vektorerne skal have samme længde")
+        if self.unit.dimension != other.unit.dimension:
+            raise ValueError("vektorerne skal have samme enhed")
+        f = factor(other.unit, self.unit)
+        return [c * f for c in other.cordinates]
 
     def __add__(self, other):
-        if len(self) != len(other):
-            raise ValueError("vektorerne skal have samme længde")
-        result = []
-        for x,y in zip(self.cordinates,other.cordinates):
-            result.append(str(float(x) + float(y)))
-        return Vector(result)
+        return Vector([x + y for x, y in zip(self.cordinates, self.converted(other))], self.unit)
 
     def __sub__(self, other):
-        if len(self) != len(other):
-            raise ValueError("vektorerne skal have samme længde")
-        result = []
-        for x,y in zip(self.cordinates,other.cordinates):
-            result.append(str(float(x) - float(y)))
-        return Vector(result)        
+        return Vector([x - y for x, y in zip(self.cordinates, self.converted(other))], self.unit)
 
     def __abs__(self):
-        result = 0
-        for x in self.cordinates:
-              result += float(x)**2
-    
-        return math.sqrt(result)
+        return quantity(math.sqrt(sum(x**2 for x in self.cordinates)), self.unit.dimension, self.unit.current_units)
 
     def __pow__(self, power):
         raise ValueError("en vektor kan ikke opløftes i en potens")
@@ -48,65 +62,51 @@ class Vector:
     def __setitem__(self, key, value):
         try: value = float(value)
         except: raise ValueError("alle index i en vektor skal være tal")
-        self.cordinates[key] = str(value)
+        self.cordinates[key] = value
 
     @staticmethod
     def dot_product(a,b):
         if len(a) != len(b):
             raise ValueError("vektorerne skal have samme længde")
-        v = 0
+        unit = a.unit * b.unit
+        return quantity.simplify_units(quantity(sum(x * y for x, y in zip(a.cordinates, b.cordinates)), unit.dimension, unit.current_units))
 
-        for x,y in zip(a.cordinates, b.cordinates):
-            v+=(float(x)*float(y))
-        
-        return v
     @staticmethod
     def cross_product(a, b):
         if len(a) != 3 or len(b) != 3:
             raise ValueError("du kan kun lave kryds product med 3d vektorer")
-        a = [float(x) for x in a.cordinates]
-        b = [float(x) for x in b.cordinates]
-        return Vector([str(a[1]*b[2] - a[2]*b[1]),
-            str(a[2]*b[0] - a[0]*b[2]),
-            str(a[0]*b[1] - a[1]*b[0])])
-    
+        a, b, unit = a.cordinates, b.cordinates, a.unit * b.unit
+        return Vector([a[1]*b[2] - a[2]*b[1],
+            a[2]*b[0] - a[0]*b[2],
+            a[0]*b[1] - a[1]*b[0]], unit)
+
     @staticmethod
     def scalar_product(k,a):
-        result = []
-        for part in a.cordinates:
-            result.append(str(float(part)*float(k)+0.0))
-
-        return Vector(result)
+        return Vector([k.value * x for x in a.cordinates], unit_of(k) * a.unit)
 
     @staticmethod
     def det(*args):
         for part in args:
             if len(part) != len(args):
                 raise ValueError("Der skal være lige så mange vektorer som længden af vektorerne")
-        flip = []
-        i =0
-        while i < len(args):
-            temp = []
-            for part in args:
-                temp.append(float(part[i]))
-            flip.append(temp)
-            i += 1
+        unit = quantity(1, {}, {})
+        for part in args:
+            unit = unit * part.unit
+        return quantity(float(np.linalg.det(np.array([part.cordinates for part in args]))), unit.dimension, unit.current_units)
 
-        M = np.array(flip)
-        return np.linalg.det(M)
-            
     @staticmethod
     def enhedsvektor(a):
-        if abs(a) == 0:
+        length = abs(a).value
+        if length == 0:
             raise ValueError("nulvektoren har ingen enhedsvektor")
-        k = 1/abs(a)
-
-        return Vector.scalar_product(k,a)
+        return Vector([x / length for x in a.cordinates])
 
     @staticmethod
     def vinkel_mellem_vektorer(a,b):
-        top = Vector.dot_product(a,b)
-        bottom = abs(a)*abs(b)
+        if len(a) != len(b):
+            raise ValueError("vektorerne skal have samme længde")
+        top = sum(x * y for x, y in zip(a.cordinates, b.cordinates))
+        bottom = abs(a).value*abs(b).value
         if bottom == 0:
             raise ValueError("du kan ikke finde vinklen med en nulvektor")
         return math.acos(max(-1, min(1, top/bottom)))
@@ -115,18 +115,19 @@ class Vector:
     def tværvektor(a):
         if len(a) != 2:
             raise ValueError("du kan kun finde en tvær vektor for 2d vektorer")
-        return  Vector([str(0-float(a[1])),str(float(a[0]))])
-        
+        return Vector([-a[1], a[0]], a.unit)
+
 
     @staticmethod
 
     def projektion(a,b):
-        top = Vector.dot_product(a,b)
-        bottom = abs(b)**2
+        if len(a) != len(b):
+            raise ValueError("vektorerne skal have samme længde")
+        bottom = abs(b).value**2
         if bottom == 0:
             raise ValueError("du kan ikke projicere på en nulvektor")
-
-        return Vector.scalar_product(top/bottom,b)
+        top = sum(x * y for x, y in zip(a.cordinates, b.cordinates))
+        return Vector([top / bottom * y for y in b.cordinates], a.unit)
 
 
 
@@ -135,9 +136,12 @@ class Vector:
         dims = {len(v) for v in vectors}
         if dims != {2} and dims != {3}:
             raise ValueError("du kan kun plotte 2D eller 3D vektorer, og de skal have samme dimension")
+        unit = vectors[0].unit
+        if any(v.unit.dimension != unit.dimension for v in vectors):
+            raise ValueError("vektorerne har ikke samme enhed")
         three_d = dims == {3}
         colors = ["#00d9ff", "#ff6ec7", "#ffd166", "#06ffa5", "#c77dff", "#ff9e6d"]
-        coords = [[float(x) for x in v.cordinates] for v in vectors]
+        coords = [[x * factor(v.unit, unit) for x in v.cordinates] for v in vectors]
         lim = max(abs(x) for c in coords for x in c)*1.2 or 1
         fig = Figure(figsize=(5, 4),layout="constrained")
         fig.patch.set_facecolor("#404040")
@@ -157,9 +161,15 @@ class Vector:
             ax.set_aspect("equal")
             style = {"angles": "xy", "scale_units": "xy", "scale": 1}
             
-        for i, (v, c) in enumerate(zip(vectors, coords)):
-            ax.quiver(*[0] * len(c), *c, color=colors[i % len(colors)], label=str(v), **style)
+        for i, c in enumerate(coords):
+            ax.quiver(*[0] * len(c), *c, color=colors[i % len(colors)], label=str(Vector(c)), **style)
 
+        name = str(unit).partition(" ")[2]
+        if name:
+            ax.set_xlabel(f"x [{name}]", color="white")
+            ax.set_ylabel(f"y [{name}]", color="white")
+            if three_d:
+                ax.set_zlabel(f"z [{name}]", color="white")
         ax.set_xlim(-lim, lim)
         ax.set_ylim(-lim, lim)
         ax.tick_params(colors="white")

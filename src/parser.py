@@ -102,25 +102,17 @@ def tokenise(text):
     return tokens
 
 
-def scalar(q):
-    if isinstance(q, Vector):
-        raise ValueError("en vektor kan ikke indeholde en vektor")
-    if q.dimension:
-        raise ValueError("en vektor kan ikke have enheder")
-    return q.value
-
-
 def multiply(a, b, op):
     if isinstance(a, Vector) and isinstance(b, Vector):
         if op == "/":
             raise ValueError("man kan ikke dividere med en vektor")
-        return Vector.cross_product(a,b) if op == "×" else quantity(Vector.dot_product(a,b),{},{})
+        return Vector.cross_product(a,b) if op == "×" else Vector.dot_product(a,b)
     if isinstance(b, Vector):
         if op == "/":
             raise ValueError("man kan ikke dividere med en vektor")
-        return Vector.scalar_product(scalar(a),b)
+        return Vector.scalar_product(a,b)
     if isinstance(a, Vector):
-        return Vector.scalar_product(1 / scalar(b) if op == "/" else scalar(b), a)
+        return Vector.scalar_product(quantity(1, {}, {}) / b if op == "/" else b, a)
     return a / b if op == "/" else a * b
 
 
@@ -128,7 +120,7 @@ def vector_function(name, values):
     if name not in VECTOR_FUNCTIONS or not all(isinstance(v, Vector) for v in values):
         raise ValueError(f"{name} kan ikke tage imod en vektor")
     result = VECTOR_FUNCTIONS[name](*values)
-    return result if isinstance(result, Vector) else quantity(float(result), {}, {})
+    return result if isinstance(result, (Vector, quantity)) else quantity(float(result), {}, {})
 
 
 
@@ -190,7 +182,7 @@ class _Parser:
             op = self.take()[1]
             value = self.unary()
             if isinstance(value, Vector):
-                return Vector.scalar_product(-1, value) if op == "-" else value
+                return Vector.scalar_product(quantity(-1, {}, {}), value) if op == "-" else value
             return quantity(-value.value, value.dimension, value.current_units) if op == "-" else value
         return self.power()
 
@@ -238,7 +230,7 @@ class _Parser:
         if self.peek() == ("op","("):
             return self.group()
         if self.peek() == ("op","{"):
-            return Vector([str(scalar(v)) for v in self.args("}")])
+            return Vector.from_quantities(self.args("}"))
         kind, value = self.take()
         if kind == "number":
             return quantity(float(value), {}, {})
