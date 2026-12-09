@@ -64,6 +64,55 @@ def _Sympy_to_Quantity_Bridge(s):
 
     
 
+def unit_name(dimension):
+    return str(quantity.simplify_units(quantity(1, dimension, {DIMENSION_TO_SI[d]: p for d, p in dimension.items()}))).partition(" ")[2]
+
+
+def coefficient_dimensions(expr, params, x_dim, y_dim):
+    x = sympy.Symbol("x")
+    found = {p: {} for p in params}
+    for d in SI_TO_DIMENSION.values():
+        e = {p: sympy.Dummy() for p in params}
+        rules = []
+        def dim(t):
+            if t == x:
+                return x_dim.get(d, 0)
+            if t in e:
+                return e[t]
+            if not t.free_symbols:
+                return 0
+            if t.is_Mul:
+                return sum(dim(a) for a in t.args)
+            if t.is_Add:
+                first, *rest = [dim(a) for a in t.args]
+                rules.extend(r - first for r in rest)
+                return first
+            if t.is_Pow:
+                base, power = t.args
+                if power.is_Number:
+                    return power * dim(base)
+                rules.append(dim(base))
+                if power != x:
+                    rules.append(dim(power))
+                return 0
+            if isinstance(t, sympy.Abs):
+                return dim(t.args[0])
+            rules.extend(dim(a) for a in t.args)
+            return 0
+        rules.append(dim(expr) - y_dim.get(d, 0))
+        solution = sympy.linsolve(rules, list(e.values()))
+        if not solution:
+            raise ValueError("Enhederne passer ikke sammen")
+        values = list(solution)[0]
+        unknown = [str(p) for p, v in zip(params, values) if v.free_symbols]
+        if unknown:
+            raise ValueError("Kan ikke bestemme enheden for " + (", ".join(unknown[:-1]) + " og " + unknown[-1] if len(unknown) > 1 else unknown[0]))
+        for p, v in zip(params, values):
+            if v:
+                found[p][d] = float(v)
+    return found
+
+
 CONSTANTS = ("ℯ", "π")
 
 
@@ -602,8 +651,8 @@ class EV:
                         case 'Regression':
                             if len(args) != 3:
                                 raise ValueError(self.error_text["Regression"])
-                            xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
-                            ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[2]).strip().strip("{}").split(",")]
+                            xs, x_dim = self.data_list(args[1], "x")
+                            ys, y_dim = self.data_list(args[2], "y")
                             if len(xs) != len(ys):
                                 raise ValueError("ikke lige mange x og y værdier")
 
@@ -612,14 +661,14 @@ class EV:
                             params = sorted(expr.free_symbols - {x}, key=str)
                             f = sympy.lambdify((x, *params), expr, "numpy")
 
-                            output[pc] = utils.regretion(f,expr,params,xs,ys)
+                            output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim)
                             pc+=1
 
                         case 'LinReg':
                             if len(args) != 2:
                                 raise ValueError(self.error_text["LinReg"])
-                            xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[0]).strip().strip("{}").split(",")]
-                            ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
+                            xs, x_dim = self.data_list(args[0], "x")
+                            ys, y_dim = self.data_list(args[1], "y")
 
                             expr = self.prep_sympy("ax + b")
                             x = sympy.Symbol("x")
@@ -627,14 +676,14 @@ class EV:
 
                             f = sympy.lambdify((x, *params), expr, "numpy")
 
-                            output[pc] = utils.regretion(f,expr,params,xs,ys)
+                            output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim)
                             pc += 1
 
                         case 'PropReg':
                             if len(args) != 2:
                                 raise ValueError(self.error_text["PropReg"])
-                            xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[0]).strip().strip("{}").split(",")]
-                            ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
+                            xs, x_dim = self.data_list(args[0], "x")
+                            ys, y_dim = self.data_list(args[1], "y")
 
                             expr = self.prep_sympy("ax")
                             x = sympy.Symbol("x")
@@ -642,14 +691,14 @@ class EV:
 
                             f = sympy.lambdify((x, *params), expr, "numpy")
 
-                            output[pc] = utils.regretion(f,expr,params,xs,ys)
+                            output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim)
                             pc += 1
 
                         case 'ExpReg':
                             if len(args) != 2:
                                 raise ValueError(self.error_text["ExpReg"])
-                            xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[0]).strip().strip("{}").split(",")]
-                            ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
+                            xs, x_dim = self.data_list(args[0], "x")
+                            ys, y_dim = self.data_list(args[1], "y")
 
                             expr = self.prep_sympy("a*b^x")
                             x = sympy.Symbol("x")
@@ -662,14 +711,14 @@ class EV:
                                 slope, intercept = np.polyfit(xs, np.log(ys), 1)
                                 p0 = [np.exp(intercept), np.exp(slope)]
 
-                            output[pc] = utils.regretion(f,expr,params,xs,ys,p0)
+                            output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim,p0)
                             pc += 1
 
                         case 'KvadReg':
                             if len(args) != 2:
                                 raise ValueError(self.error_text["KvadReg"])
-                            xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[0]).strip().strip("{}").split(",")]
-                            ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
+                            xs, x_dim = self.data_list(args[0], "x")
+                            ys, y_dim = self.data_list(args[1], "y")
 
                             expr = self.prep_sympy("a*x^2 + bx + c")
                             x = sympy.Symbol("x")
@@ -677,14 +726,14 @@ class EV:
 
                             f = sympy.lambdify((x, *params), expr, "numpy")
 
-                            output[pc] = utils.regretion(f,expr,params,xs,ys)
+                            output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim)
                             pc += 1
 
                         case 'LogistReg':
                             if len(args) != 2:
                                 raise ValueError(self.error_text["LogistReg"])
-                            xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[0]).strip().strip("{}").split(",")]
-                            ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
+                            xs, x_dim = self.data_list(args[0], "x")
+                            ys, y_dim = self.data_list(args[1], "y")
 
                             expr = self.prep_sympy("c/(1+a*Exp(-bx))")
                             x = sympy.Symbol("x")
@@ -698,14 +747,14 @@ class EV:
                                 slope, intercept = np.polyfit(xs, np.log(c / np.array(ys) - 1), 1)
                                 p0 = [np.exp(intercept), -slope, c]
 
-                            output[pc] = utils.regretion(f,expr,params,xs,ys,p0)
+                            output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim,p0)
                             pc += 1 
 
                         case 'HarmReg':
                             if len(args) != 2:
                                 raise ValueError(self.error_text["HarmReg"])
-                            xs = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[0]).strip().strip("{}").split(",")]
-                            ys = [float(safe_parse(part, SYMPY_FUNCTIONS)) for part in self.prep_ev(args[1]).strip().strip("{}").split(",")]
+                            xs, x_dim = self.data_list(args[0], "x")
+                            ys, y_dim = self.data_list(args[1], "y")
 
                             expr = self.prep_sympy("a*sin(b*x+c)+d")
                             x = sympy.Symbol("x")
@@ -722,7 +771,7 @@ class EV:
                             phase = np.angle(spectrum[k]) + np.pi / 2 - omega * grid[0]
                             p0 = [(max(ys) - min(ys)) / 2, omega, phase, np.mean(ys)]
 
-                            output[pc] = utils.regretion(f,expr,params,xs,ys,p0)
+                            output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim,p0)
                             pc += 1  
 
                                               
@@ -1161,6 +1210,21 @@ class EV:
             expr = "".join(parts)
         expr = re.sub(r"\[([^\]]*)\]", r" (\1)", expr)
         return expr
+
+    def data_list(self, text, name):
+        text = self.prep_ev(text).strip()
+        if m := re.fullmatch(r"\{(.*)\}\s*\(([^()]*)\)", text):
+            text = "{" + ",".join(f"{p} ({m[2]})" for p in m[1].split(",")) + "}"
+        values = [quantity.si_convert(parser.evaluate(p)) for p in text.strip("{}").split(",")]
+        if any(q.dimension != values[0].dimension for q in values):
+            raise ValueError(f"Alle {name}-værdier skal have samme enhed")
+        return [q.value for q in values], values[0].dimension
+
+    def regression(self, f, expr, params, xs, ys, x_dim, y_dim, p0 = None):
+        if not x_dim and not y_dim:
+            return utils.regretion(f, expr, params, xs, ys, p0)
+        units = {p: unit_name(dim) for p, dim in coefficient_dimensions(expr, params, x_dim, y_dim).items()}
+        return utils.regretion(f, expr, params, xs, ys, p0, unit_name(x_dim), unit_name(y_dim), units)
 
     def sympy_units(self,text, skip = ()):
         names = {}
