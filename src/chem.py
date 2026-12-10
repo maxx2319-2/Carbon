@@ -765,10 +765,14 @@ def emperical_analysis(atom_procent):
     result = ""
 
     atom_procents = dict(re.findall(r"([A-Z][a-z]?)\s*(\d+(?:[.,]\d+)?)", atom_procent))
+    if not atom_procents:
+        raise ValueError("Skriv grundstoffer og procenter, fx C 40 H 6.7 O 53.3")
 
     for atom in atom_procents:
         M = atomic_weight(atom)
         n[atom] = float(atom_procents[atom].replace("%", "").replace(",", ".")) / M
+        if n[atom] == 0:
+            raise ValueError(f"Procenten for {atom} kan ikke være 0")
 
     divider = min(n.values())
     ratios = {atom: n[atom]/divider for atom in n}
@@ -778,10 +782,12 @@ def emperical_analysis(atom_procent):
         scaled = {atom: r* factor for atom,r in ratios.items()}
         if all(abs(v-round(v)) < 0.1 for v in scaled.values()):
             break
+    else:
+        raise ValueError("Kunne ikke finde et helt talforhold. Tjek procenterne")
     for part in n:
         count = round(scaled[part])
         result += part
-        if count != 0:
+        if count != 1:
             result += str(count)
 
     return result

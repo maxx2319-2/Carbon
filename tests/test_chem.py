@@ -322,7 +322,6 @@ def test_empirical_analysis_input_formats():
             == chem.emperical_analysis("C 40,0 H 6,7 O 53,3"))
 
 
-@pytest.mark.xfail(reason="a count of 1 is written out (C1H2O1), unlike everywhere else in the app")
 @pytest.mark.parametrize("text, expected", [
     ("C 40 H 6.7 O 53.3", "CH2O"),
     ("Na 39.3 Cl 60.7", "NaCl"),
@@ -425,3 +424,10 @@ def test_bjerrum_window(monkeypatch):
         labels = [line.get_label() for line in plt.gca().lines]
     plt.close("all")
     assert "pKs: 4.76" in labels
+
+
+@pytest.mark.parametrize("text", ["", "hej", "C 0 H 5", "C 10 H 5 O 85"])
+def test_empirical_analysis_bad_input_gives_danish_error(text):
+    with pytest.raises(ValueError) as e:
+        chem.emperical_analysis(text)
+    assert "min()" not in str(e.value)

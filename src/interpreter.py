@@ -243,6 +243,8 @@ class EV:
             "KvadReg",
             "LogistReg",
             "HarmReg",
+            "EmpiriskAnalyse",
+
 
         ]
 
@@ -276,7 +278,9 @@ class EV:
             "KvadReg" : "KvadReg({x værdier}, {y værdier})",
             "LogistReg" : "LogistReg({x værdier}, {y værdier})",
             "HarmReg" : "HarmReg({x værdier}, {y værdier})",
+            "EmpiriskAnalyse": "EmpiriskAnalyse(grundstoffer og masseprocenter)",
         }
+
 
         self.help_text = {
             "Help": "Help() eller Help(funktion)\nViser alle funktioner, eller hjælp til én funktion.\nEks: Help(PHBeregning) ",
@@ -338,6 +342,7 @@ class EV:
             "Radians": "Radians(x)\nOmregner grader til radianer.\nEks: Radians(180) ",
             "Gamma": "Gamma(x)\nGammafunktionen. For heltal er Gamma(n) = (n-1)!\nEks: Gamma(5) ",
             "Erf": "Erf(x)\nFejlfunktionen (error function).\nEks: Erf(1) ",
+            "EmpiriskAnalyse": "EmpiriskAnalyse(grundstoffer og masseprocenter)\nFinder den empiriske formel ud fra masseprocenten af hvert grundstof. Mellemrum og komma som decimaltegn er tilladt.\nEks: EmpiriskAnalyse(C 40 H 6.7 O 53.3) ",
         }
 
     input_prep = lambda self,x : quantity.si_convert(parser.evaluate(self.prep_ev(x)))
@@ -774,16 +779,6 @@ class EV:
                             output[pc] = self.regression(f,expr,params,xs,ys,x_dim,y_dim,p0)
                             pc += 1  
 
-                                              
-
-
-
-
-
-
-
-
-
                         case 'Afstem':
                             if len(args) > 2:
                                 raise ValueError(self.error_text["Afstem"])
@@ -1059,7 +1054,12 @@ class EV:
 
                             pc += 1
 
-                
+                        case 'EmpiriskAnalyse':
+                            if input == "":
+                                raise ValueError(self.error_text["EmpiriskAnalyse"])
+
+                            output[pc] = chem.emperical_analysis(input)
+                            pc +=1
 
                         case "Help":
                             if input == "":
