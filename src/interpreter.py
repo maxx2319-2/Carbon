@@ -12,14 +12,11 @@ from sympy import simplify
 import numpy as np
 import multiprocessing
 from multiprocessing.pool import ThreadPool
-
+from tokenize import TokenError
 from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication, convert_xor, split_symbols, split_symbols_custom
-
 from types import SimpleNamespace
 from chem import pKa_values
-
 from path import resource_path
-
 DIMENSION_SYMBOLS = {d: sympy.Symbol(f"[{d}]", positive=True) for d in SI_TO_DIMENSION.values()}
 
 REVERSE_DIMENSION_SYMBOLS = {b:a for a,b in DIMENSION_SYMBOLS.items()}
@@ -30,6 +27,28 @@ with open(resource_path("config.json")) as f:
 
 
 
+
+
+def line_context(calc, mode):
+    calc = calc.strip()
+    if mode not in ("math", "formula") or calc == "":
+        return "none", None
+    ev = EV()
+    call = re.fullmatch(r"\s*(\w+)\((.*)\)\s*", calc)
+    if call and call[1] in ev.functions:
+        return "none", None
+    if "=" in calc and mode == "math":
+        left = calc.split("=", 1)[0].strip()
+        if re.fullmatch(r"[^\W\d]\w*", left) and calc.split("=", 1)[1].strip():
+            return "assignment", left
+        if re.fullmatch(r"[^\W\d]\w*\(.*\)", left):
+            return "none", None
+    try:
+        expr = ev.prep_sympy(calc, units=True)
+    except Exception:
+        return "none", None
+    letters = sorted(str(s) for s in expr.free_symbols - set(DIMENSION_SYMBOLS.values()))
+    return ("equation" if "=" in calc else "expression"), letters
 
 def round_quantity(quant,inputs):
     value = utils.format_significant_figures(quant.value,inputs)
@@ -160,7 +179,9 @@ SAFE_GLOBALS = {
     "sqrt": sympy.sqrt, "oo": sympy.oo, "pi": sympy.pi, "π" : sympy.pi,
 }
 
-def safe_parse(text, local_dict, transformations=TRANSFORMATIONS):
+def safe_parse(text, local_dict, transformations=TRANSFORMATIONS,shown = None):
+
+    
     text = text.replace("×", "*")
     if re.search(r"_|\.(?!\d)|[^\w\s+\-*/^(),.]", text):
         raise ValueError("Ugyldigt tegn i udtrykket")
@@ -175,9 +196,10 @@ def safe_parse(text, local_dict, transformations=TRANSFORMATIONS):
         if char not in ("π", "ℯ", "oo", "ⅈ"):
             text = text.replace(char, f"{number}")
     
-    
-    return parse_expr(text.replace("ℯ", "Exp(1)").replace("ⅈ", "sqrt(-1)"), local_dict=local_dict, global_dict=SAFE_GLOBALS, transformations=transformations)
-
+    try:
+        return parse_expr(text.replace("ℯ", "Exp(1)").replace("ⅈ", "sqrt(-1)"), local_dict=local_dict, global_dict=SAFE_GLOBALS, transformations=transformations)
+    except(SyntaxError,TokenError, IndexError):
+        raise ValueError(f'Ugyldigt udtryk "{shown}"' if shown else "Ugyldigt udtryk")
 def quantity_expr(text):
     number,_,unit = text.partition(" ")
     top,_, bottom = unit.partition("/")
@@ -266,7 +288,7 @@ class EV:
             "MængdeBeregning": "MængdeBeregning(m=..,n=..,etc)",
             "Puffer" : "Puffer(Syre koncentration,Base koncentration, pKs)",
             "pHTilKoncentration" : "pHTilKoncentration(pH)",
-            "Løs" : "Løs(ligning, evt Interval = (start, slut))",
+            "Løs" : "Løs(ligning, evt Variabel = x, evt Interval = (start, slut))",
             "Plot" : "Plot(funktion 1,funktion 2,...,Interval = (x start , x slut) )",
             "NumeriskLøs" : "NumeriskLøs(funktion, variabel, evt gæt)",
             "SystemLøs" : "SystemLøs(ligning 1,ligning 2,ligning... , Variabler = (x, y, ...), evt StartGæt = (1, 1, ...), evt Interval = (start, slut))",
@@ -300,7 +322,7 @@ class EV:
             "MængdeBeregning": "MængdeBeregning(m=.., n=.., ...)\nBeregner de manglende størrelser ud fra m, n, M, c, V og p .\nEks: MængdeBeregning(m=10[g], M=58.44[g/mol], V=0.5[l]) ",
             "Puffer": "Puffer(syrekoncentration, basekoncentration, pKs)\nBeregner pH i en puffer med pufferligningen.\nEks: Puffer(0.10, 0.10, 4.76) ",
             "pHTilKoncentration": "pHTilKoncentration(pH)\nBeregner [H3O+] og [OH-] ud fra pH.\nEks: pHTilKoncentration(3.5) ",
-            "Løs": "Løs(ligning, Interval = (start, slut))\nLøser en ligning. Kan ikke tage imod enheder. Interval er valgfrit og finder alle løsninger i intervallet numerisk.\nEks: Løs(x^2 = 4) ",
+            "Løs": "Løs(ligning, Variabel = x, Interval = (start, slut))\nLøser en ligning. Variabel er valgfri og bestemmer hvilken variabel der isoleres. Interval er valgfrit og finder alle løsninger i intervallet numerisk.\nEks: Løs(F = m·a, Variabel = m) ",
             "Plot": "Plot(funktion 1, funktion 2, ..., Interval = (x start, x slut))\nTegner en eller flere funktioner. Interval er valgfrit.\nEks: Plot(x^2, Sin(x), Interval=(-5,5)) ",
             "NumeriskLøs": "NumeriskLøs(funktion, Variabel = x, StartGæt = 1)\nLøser en ligning numerisk ud fra et startgæt. StartGæt er valgfrit.\nEks: NumeriskLøs(Cos(x) = x, Variabel = x, StartGæt = 10) ",
             "SystemLøs": "SystemLøs(ligning 1, ligning 2, ..., Variabler = (x, y, ...), StartGæt = (1, 1, ...), Interval = (start, slut))\nLøser et ligningssystem med flere ubekendte. StartGæt er valgfrit og bruges, når systemet skal løses numerisk. Interval er valgfrit og finder alle løsninger, hvor den første variabel ligger i intervallet.\nEks: SystemLøs(x + y = 10, x - y = 2, Variabler = (x, y)) ",
@@ -462,9 +484,19 @@ class EV:
                             pc += 1
 
                         case 'Løs':
-                            if len(args) not in (1, 2) or (len(args) == 2 and "Interval" not in args[1]):
+                            if not 1 <= len(args) <= 3:
                                 raise ValueError(self.error_text["Løs"])
-                            expr = self.prep_sympy(args[0], units=True)
+                            interval = None
+                            variabel = None
+                            for part in args[1:]:
+                                name,_,value = part.partition("=")
+                                if name.strip() == "Variabel" and value.strip():
+                                    variabel = value.strip()
+                                elif name.strip() == "Interval":
+                                    interval = part
+                                else:
+                                    raise ValueError(self.error_text["Løs"])
+                            expr = self.prep_sympy(args[0], units=True, skip={variabel} if variabel else ())    
                             f = expr.lhs - expr.rhs if isinstance(expr, sympy.Eq) else expr
                             dims = set(DIMENSION_SYMBOLS.values())
                             unknowns = f.free_symbols - dims
@@ -476,17 +508,19 @@ class EV:
                                     raise ValueError("Enhederne passer ikke sammen")
                                 output[pc] = "Ingen løsninger"
 
-                            elif len(args) == 2:
+                            elif interval:
                                 if f.free_symbols & dims:
                                     raise ValueError("Interval kan ikke bruges med enheder endnu")
                                 if len(unknowns) != 1:
                                     raise ValueError(self.error_text["Løs"])
-                                start,end = self.parse_interval(args[1], "Løs")
+                                start,end = self.parse_interval(interval, "Løs")
                                 output[pc] = self.roots_in(f, unknowns.pop(), start, end) or "Ingen løsninger i intervallet"
 
                             else:
                                 try:
-                                    solutions = [self.from_sympy(s) for s in sympy.solve(expr, *sorted(unknowns, key = str), dict = len(unknowns) > 1)]
+                                    targets = [sympy.Symbol(variabel)] if variabel else sorted(unknowns, key=str)
+                                    solutions = [self.from_sympy(s) for s in sympy.solve(expr, *targets, dict=bool(variabel) or len(targets) > 1)]
+  
                                 except NotImplementedError:
                                     try:
                                         solutions = [self.clean_number(sympy.nsolve(f, 1))]
@@ -1255,14 +1289,17 @@ class EV:
     
     
     def prep_sympy(self, expr,units = False, skip = ()):
+        shown = expr
         names = {}
         if units:
             expr, names = self.sympy_units(expr, skip)
         funcs = {**SYMPY_FUNCTIONS, **self.custom_exprs, **names}
         if "=" in expr:
             lhs, rhs = expr.split("=",maxsplit = 1)
-            return sympy.Eq(safe_parse(lhs, funcs), safe_parse(rhs, funcs))
-        return safe_parse(expr, funcs)
+            if lhs.strip() == "" or rhs.strip() == "":
+                raise ValueError("Der mangler noget på den ene side af lighedstegnet")
+            return sympy.Eq(safe_parse(lhs, funcs, shown=shown), safe_parse(rhs, funcs, shown=shown))
+        return safe_parse(expr, funcs, shown=shown)
     
     def parse_interval(self, part, name):
         _,interval = part.split("=")
@@ -1323,3 +1360,4 @@ class EV:
                         found.append(solution)
             return sorted(found, key = lambda s: s[first])
         raise ValueError("Kan ikke søge i et interval her. Brug StartGæt i stedet")
+

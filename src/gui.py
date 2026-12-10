@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCompleter,
     QComboBox,
+    QSpinBox,
     QAbstractButton,
     QFileDialog,
     QTabBar,
@@ -1097,6 +1098,7 @@ def latex_text(s):
 MAX_LOOP_ROWS = 50
 
 class _InterpreterBridge(QObject):
+    contextChanged = Signal(str, str)
     definitionsChanged = Signal(str)
     finished = Signal(int, str)
     modeChanged = Signal(str)
@@ -1147,6 +1149,10 @@ class _InterpreterBridge(QObject):
     @Slot(str)
     def reportMode(self, mode):
         self.modeChanged.emit(mode)
+
+    @Slot(str, str)
+    def reportContext(self, latex, mode):
+        self.contextChanged.emit(latex, mode)
 
     @Slot()
     def escape(self):
@@ -3157,7 +3163,7 @@ def symbol_grid(symbols, insert, columns=6):
     return grid_widget
 
 class Sidebar(QWidget):
-    def __init__(self, buttons, parent=None):
+    def __init__(self, buttons, parent=None, side="left"):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground)
         self.setStyleSheet(f"Sidebar {{ background-color: {SIDEBAR}; }}")
@@ -3211,6 +3217,8 @@ class Sidebar(QWidget):
         arrow = QIcon(str(ASSETS_DIR / "Arrow.svg")).pixmap(64,64)
         arrow_hover = QIcon(str(ASSETS_DIR / "Arrow_Hover.svg")).pixmap(64,64)
         flip = QTransform().rotate(180)
+        if side == "right":
+            arrow, arrow_hover = arrow.transformed(flip), arrow_hover.transformed(flip)
         arrow_icon = QIcon()
         arrow_icon.addPixmap(arrow.transformed(flip), QIcon.Normal, QIcon.Off)
         arrow_icon.addPixmap(arrow_hover.transformed(flip), QIcon.Active, QIcon.Off)
@@ -3241,8 +3249,12 @@ class Sidebar(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
         layout.setSpacing(0)
-        layout.addWidget(self.panel)
-        layout.addWidget(self.handle)
+        if side == "right":
+            layout.addWidget(self.handle)
+            layout.addWidget(self.panel)
+        else:
+            layout.addWidget(self.panel)
+            layout.addWidget(self.handle)
         for widget in self.findChildren(QWidget):
             if not isinstance(widget, QLineEdit):
                 widget.setFocusPolicy(Qt.NoFocus)
@@ -3257,6 +3269,90 @@ class Sidebar(QWidget):
         self.anim.setStartValue(self.panel.maximumWidth())
         self.anim.setEndValue(0 if collapsed else SIDEBAR_WIDTH)
         self.anim.start()
+
+class ContextPanel(QWidget):
+    inserted = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.latex = ""
+        self.hint = QLabel("Placér markøren i en matematiklinje")
+        self.hint.setWordWrap(True)
+
+        self.equation = QWidget()
+        self.variable = QComboBox()
+        isolate = QPushButton("Isolér")
+        solve = QPushButton("Løs")
+        for btn in (isolate, solve):
+            btn.setFixedHeight(30)
+            btn.setStyleSheet(button_style)
+        isolate.clicked.connect(lambda: self.inserted.emit(rf"Løs\left({self.latex},\:Variabel={self.variable.currentText()}\right)"))
+        solve.clicked.connect(lambda: self.inserted.emit(rf"Løs\left({self.latex}\right)"))
+        eq_layout = QVBoxLayout(self.equation)
+        eq_layout.setContentsMargins(0, 0, 0, 0)
+        eq_layout.addWidget(QLabel("Ligning"))
+        eq_layout.addWidget(self.variable)
+        eq_layout.addWidget(isolate)
+        eq_layout.addWidget(solve)
+        self.plot_both = self.button("Plot begge sider", lambda: r"Plot\left({},\:{}\right)".format(*self.latex.split("=", 1)))
+        eq_layout.addWidget(self.plot_both)
+
+        self.expr = ""
+        self.expression = QWidget()
+        self.decimals = QSpinBox()
+        self.decimals.setRange(0, 10)
+        self.decimals.setValue(2)
+        self.plot = self.button("Plot", lambda: rf"Plot\left({self.expr}\right)")
+        ex_layout = QVBoxLayout(self.expression)
+        ex_layout.setContentsMargins(0, 0, 0, 0)
+        ex_layout.addWidget(QLabel("Udtryk"))
+        ex_layout.addWidget(self.button("Simplificér", lambda: rf"Simplificer\left({self.expr}\right)"))
+        ex_layout.addWidget(self.decimals)
+        ex_layout.addWidget(self.button("Afrund", lambda: rf"Round\left({self.expr},\:{self.decimals.value()}\right)"))
+        ex_layout.addWidget(self.plot)
+
+        self.units = QWidget()
+        self.unit = QLineEdit()
+        self.unit.setPlaceholderText("Enhed, f.eks. km")
+        un_layout = QVBoxLayout(self.units)
+        un_layout.setContentsMargins(0, 0, 0, 0)
+        un_layout.addWidget(QLabel("Enheder"))
+        un_layout.addWidget(self.unit)
+        un_layout.addWidget(self.button("Konvertér", lambda: rf"EnhedKonvertering\left({self.expr},\:{self.unit.text().strip()}\right)"))
+        un_layout.addWidget(self.button("SI", lambda: rf"EnhedKonvertering\left({self.expr},\:SI\right)"))
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.hint)
+        layout.addWidget(self.equation)
+        layout.addWidget(self.expression)
+        layout.addWidget(self.units)
+        self.show_context("", "text")
+
+    def button(self, text, make):
+        btn = QPushButton(text)
+        btn.setFixedHeight(30)
+        btn.setStyleSheet(button_style)
+        btn.clicked.connect(lambda: self.inserted.emit(make()))
+        return btn
+
+    def show_context(self, latex, mode):
+        calc = Latex_to_calc(latex)
+        kind, data = interpreter.line_context(calc, mode)
+        letters = data if kind == "equation" else None
+        if kind == "assignment":
+            letters = interpreter.line_context(calc, "formula")[1]
+        self.latex = latex
+        self.expr = data if kind == "assignment" else latex
+        self.hint.setVisible(kind == "none")
+        self.equation.setVisible(bool(letters))
+        self.expression.setVisible(kind in ("expression", "assignment"))
+        self.units.setVisible(kind in ("expression", "assignment"))
+        self.plot.setVisible(kind == "expression" and data == ["x"])
+        self.plot_both.setVisible(letters == ["x"])
+        if letters:
+            self.variable.clear()
+            self.variable.addItems(letters)
 
 class PanelPage(QWidget):
     def __init__(self, keys, icon, parent=None):
@@ -3321,11 +3417,11 @@ class Tutorial(QWidget):
         self.steps = [
             (regneark, lambda: [button(1)], "Her regner du i et ark, laver opgaver, afleveringen og eksamener. Alt sammen ved brug af formler, enheder og variabler.", None),
             (regneark, lambda: [main.line_type], "Vælg om linjen er matematik, tekst eller en formel der ikke regnes. Genvej: Ctrl+1, 2 og 3.", None),
-            (regneark, lambda: [regneark.findChild(Sidebar)], "Indsæt definitioner, udtryk, konstanter, calculus, græske bogstaver og vektorer med et klik.", lambda: self.open_sidebar(regneark)),
+            (regneark, lambda: [main.regneark_sidebar], "Indsæt definitioner, udtryk, konstanter, calculus, græske bogstaver og vektorer med et klik.", lambda: self.open_sidebar(main.regneark_sidebar)),
             (regneark, lambda: [main.interpreter_tabs], "Hav flere regneark åbne i faner, og navngiv dem. Ctrl+T åbner en ny.", None),
             (regneark, lambda: [b for b in regneark.findChildren(QToolButton) if b.text() in ("Indsæt", "Fil")], "Indsæt sektioner, billeder og sideskift. Under Fil kan du åbne, gemme og eksportere som PDF.", None),
             (kemi, lambda: [button(3)], "Små beregnere til kemi.", None),
-            (kemi, lambda: [kemi.findChild(Sidebar)], "Vælg et værktøj her. Det åbner som et vindue du kan flytte rundt på.", lambda: self.open_sidebar(kemi)),
+            (kemi, lambda: [kemi.findChild(Sidebar)], "Vælg et værktøj her. Det åbner som et vindue du kan flytte rundt på.", lambda: self.open_sidebar(kemi.findChild(Sidebar))),
             (kemi, lambda: [kemi.panels["pH"].help_btn], "Tryk ? for at se hvordan værktøjet bruges, formlerne og et eksempel du kan prøve.", self.open_ph),
             (None, lambda: [button(4), button(5)], "Flere værktøjer til fysik og biotek, f.eks. DNA-oversættelse.", None),
             (None, lambda: [button(2)], "Tegn molekyler og strukturformler.", None),
@@ -3361,8 +3457,7 @@ class Tutorial(QWidget):
             row.addWidget(btn)
         layout.addLayout(row)
 
-    def open_sidebar(self, page):
-        sidebar = page.findChild(Sidebar)
+    def open_sidebar(self, sidebar):
         collapsed = sidebar.handle.isChecked()
         sidebar.handle.setChecked(False)
         return lambda: sidebar.handle.setChecked(collapsed)
@@ -4435,13 +4530,19 @@ class MainWindow(QMainWindow):
 
         self.interpreter_stack = QStackedWidget()
 
-        self.interpreter_stack.setContentsMargins(sidebar.handle.width(), 0, 0, 0)
+        self.regneark_sidebar = sidebar
+        self.context_panel = ContextPanel()
+        self.context_panel.inserted.connect(lambda latex: (self.interpreter_view.page().runJavaScript(f"addLineBelow({json.dumps(latex)})"), self.interpreter_view.setFocus()))
+        self.context_sidebar = Sidebar([(None, self.context_panel)], side="right")
+        layout.addWidget(self.context_sidebar, 0, 2, 3, 1)
+        self.interpreter_stack.setContentsMargins(sidebar.handle.width(), 0, self.context_sidebar.handle.width(), 0)
         layout.addWidget(bar, 0, 1)
         layout.addWidget(tab_strip, 1, 1)
-        layout.addWidget(self.interpreter_stack, 2, 0, 1, 2)
+        layout.addWidget(self.interpreter_stack, 2, 0, 1, 3)
         layout.setRowStretch(2, 1)
         layout.setColumnStretch(1, 1)
         sidebar.raise_()
+        self.context_sidebar.raise_()
 
         self.new_interpreter_tab()
         self.stack.addWidget(page)
@@ -4458,6 +4559,7 @@ class MainWindow(QMainWindow):
         bridge = _InterpreterBridge(view)
         bridge.modeChanged.connect(lambda mode: self.show_line_mode(mode) if view is self.interpreter_view else None)
         bridge.styleChanged.connect(lambda b, i, c, h: self.show_style(b, i, c, h) if view is self.interpreter_view else None)
+        bridge.contextChanged.connect(lambda latex, mode: self.context_panel.show_context(latex, mode) if view is self.interpreter_view else None)
         bridge.escaped.connect(self.restore_window)
         bridge.dirtyChanged.connect(lambda dirty: self.set_dirty(view, dirty))
         bridge.historyChanged.connect(lambda u, r: self.update_history_buttons(u, r) if view is self.interpreter_view else None)
@@ -4627,6 +4729,8 @@ class MainWindow(QMainWindow):
             self.interpreter_view.page().runJavaScript("modeOf(lastField ?? first)", 0, lambda mode: self.show_line_mode(mode) if mode else None)
             self.interpreter_view.page().runJavaScript("JSON.stringify([undoStack.length > 0, redoStack.length > 0])", 0, lambda h: self.update_history_buttons(*(json.loads(h) if h else (False, False))))
             self.interpreter_view.page().runJavaScript("sendStyle(lastField ?? first)")
+            self.interpreter_view.page().runJavaScript("sendContext(lastField ?? first)")
+
 
     def interpreter_loaded(self, view):
         view.loaded = True

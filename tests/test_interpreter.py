@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 import pytest
+import sympy
 import interpreter
 from quantity import quantity
 
@@ -434,3 +435,49 @@ def test_løs_interval_includes_both_ends(interpreter, line):
 ])
 def test_løs_bad_interval(interpreter, line):
     assert interpreter.ev(line)[0] == "Error: " + interpreter.error_text["Løs"]
+
+
+def isolated(out, line, name):
+    return [solution[sympy.Symbol(name)] for solution in out[line]]
+
+
+def test_løs_variabel_isolates_chosen_variable(interpreter):
+    F, a = sympy.symbols("F a")
+    found = isolated(interpreter.ev("Løs(F=m*a, Variabel=m)"), 0, "m")
+    assert len(found) == 1
+    assert sympy.simplify(found[0] - F / a) == 0
+
+
+def test_løs_variabel_is_not_replaced_by_sheet_value(interpreter):
+    F, a = sympy.symbols("F a")
+    found = isolated(interpreter.ev("m = 5\nLøs(F=m*a, Variabel=m)"), 1, "m")
+    assert len(found) == 1
+    assert sympy.simplify(found[0] - F / a) == 0
+
+
+def test_løs_variabel_with_single_unknown(interpreter):
+    assert sorted(isolated(interpreter.ev("Løs(x^2=4, Variabel=x)"), 0, "x")) == [-2, 2]
+
+
+@pytest.mark.parametrize("line", [
+    "Løs(Sin(x)=0.5, Interval=(0,1000), Variabel=x)",
+    "Løs(Sin(x)=0.5, Variabel=x, Interval=(0,1000))",
+])
+def test_løs_variabel_and_interval_in_any_order(interpreter, line):
+    assert numbers(interpreter.ev(line)) == [30.0, 150.0, 390.0, 510.0, 750.0, 870.0]
+
+
+@pytest.mark.parametrize("line", [
+    "Løs(x=2, Banan=3)",
+    "Løs(x=2, Variabel=x, Interval=(0,1), Variabel=x)",
+])
+def test_løs_bad_named_arguments(interpreter, line):
+    assert interpreter.ev(line)[0] == "Error: " + interpreter.error_text["Løs"]
+
+
+def test_løs_empty_side_of_equation(interpreter):
+    assert "Der mangler noget på den ene side af lighedstegnet" in interpreter.ev("Løs(y^2+x=, Variabel=y)")[0]
+
+
+def test_løs_broken_syntax(interpreter):
+    assert interpreter.ev("Løs(x^2+ +=3)")[0].startswith("Error: Ugyldigt udtryk")

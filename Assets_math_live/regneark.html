@@ -184,7 +184,7 @@
         Help: FUNCTIONS,
         Plot: ["Interval = (xstart, xslut)"],
         NumeriskLøs: ["Variabel = ","StartGæt = "],
-        Løs: ["Interval = (start, slut)"],
+        Løs: ["Interval = (start, slut)", "Variabel ="],
         SystemLøs : ["Variabler = ", "StartGæt = ", "Interval = (start, slut)"],
         MængdeBeregning : ["m =","M =","n =","V =","p =","c ="]
 
@@ -660,7 +660,7 @@
         mf.menuItems = [];
         mf.keybindings = mf.keybindings.map(k => k.key === "shift+[Backspace]" ? { ...k, command: "deleteBackward" } : k);
         mf.addEventListener("keydown", onKey, true);
-        mf.addEventListener("selection-change", () => { followCaret(mf); sendStyle(mf); });
+        mf.addEventListener("selection-change", () => { followCaret(mf); sendStyle(mf); sendContext(mf); });
         mf.addEventListener("selection-change", () => spellSchedule(mf));
         mf.addEventListener("focusout", () => spellSchedule(mf));
         mf.addEventListener("focusin", () => spellSchedule(mf));
@@ -1431,8 +1431,20 @@
     editor.addEventListener("focusin", e => {
         if (!isField(e.target)) return;
         lastField = e.target;
+        sendContext(e.target);
         if (!isOut(e.target) && !usingKeyboard) reportMode(e.target);
     });
+
+    function addLineBelow(latex) {
+        let at = lastField ?? first;
+        while (isOut(at)) at = at.previousElementSibling;
+        at = paragraphOf(at).at(-1);
+        while (isOut(at.nextElementSibling)) at = at.nextElementSibling;
+        const mf = newLine(at, latex);
+        focusLine(mf);
+        record();
+        run();
+}
 
     function insertLatex(latex) {
         clearSel();
@@ -1493,6 +1505,17 @@
         record();
         sendStyle(mf);
     }
+
+    let contextTimer = null;
+    function sendContext(mf) {
+        clearTimeout(contextTimer);
+        contextTimer = setTimeout(() => {
+            if (!bridge?.reportContext) return;
+            let line = mf;
+            while (isOut(line)) line = line.previousElementSibling;
+            bridge.reportContext(paragraphOf(line).map(latexOf).reduce(joinLatex), modeOf(line));
+        }, 150);
+}
 
     function sendStyle(mf) {
         if (!bridge) return;
@@ -1612,6 +1635,7 @@
         current = snapshot();
         updateHint();
         focusLine(first);
+        sendContext(first);
         markSaved();
         reportHistory();
         lines().forEach(spellSchedule);
