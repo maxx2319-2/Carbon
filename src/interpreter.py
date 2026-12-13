@@ -29,6 +29,16 @@ with open(resource_path("config.json")) as f:
 
 
 
+CALL_KINDS = {
+    "Plot": "plot",
+    "Løs": "solve",
+    "NumeriskLøs": "solve",
+    "SystemLøs": "solve",
+    "Afstem": "balance",
+    "BjerrumDiagram": "bjerrum",
+    **{name: "regression" for name in ("LinReg", "PropReg", "ExpReg", "KvadReg", "LogistReg", "HarmReg")},
+}
+
 def line_context(calc, mode):
     calc = calc.strip()
     if mode not in ("math", "formula") or calc == "":
@@ -36,19 +46,22 @@ def line_context(calc, mode):
     ev = EV()
     call = re.fullmatch(r"\s*(\w+)\((.*)\)\s*", calc)
     if call and call[1] in ev.functions:
-        return "none", None
+        return CALL_KINDS.get(call[1], "other"), call[1]
     if "=" in calc and mode == "math":
-        left = calc.split("=", 1)[0].strip()
-        if re.fullmatch(r"[^\W\d]\w*", left) and calc.split("=", 1)[1].strip():
+        left, right = (side.strip() for side in calc.split("=", 1))
+        if re.fullmatch(r"[^\W\d]\w*", left) and right:
             return "assignment", left
-        if re.fullmatch(r"[^\W\d]\w*\(.*\)", left):
-            return "none", None
+        function = re.fullmatch(r"[^\W\d]\w*\((.*)\)", left)
+        if function:
+            return ("function", [p.strip() for p in function[1].split(",")]) if right else ("other", None)
     try:
         expr = ev.prep_sympy(calc, units=True)
     except Exception:
-        return "none", None
+        return "other", None
     letters = sorted(str(s) for s in expr.free_symbols - set(DIMENSION_SYMBOLS.values()))
-    return ("equation" if "=" in calc else "expression"), letters
+    if "=" in calc:
+        return "equation", letters
+    return ("expression" if letters else "number"), letters
 
 def round_quantity(quant,inputs):
     value = utils.format_significant_figures(quant.value,inputs)

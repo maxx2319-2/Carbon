@@ -163,3 +163,50 @@ def test_add_line_below_runs_and_is_one_undo_step(view):
     js(view, "undo(); true")
     pump()
     assert fields(view) == ["a", "b"]
+
+
+def test_replace_line_rewrites_current_line_and_drops_its_result(view):
+    sheet(view, [["code", "a"], ["result", "=5"], ["code", "b"]])
+    js(view, "window.A = lines()[0]; lastField = A; replaceLine('x'); true")
+    pump()
+    assert fields(view) == ["x", "b"]
+    assert js(view, "lines()[0] === A && document.activeElement === A && lastField === A")
+    assert json.loads(js(view, "JSON.stringify(window.runs)")) == [["x", "b"]]
+
+
+def test_replace_line_from_result_row(view):
+    sheet(view, [["code", "a"], ["result", "=5"], ["code", "b"]])
+    js(view, "lastField = lines()[0].nextElementSibling; replaceLine('x'); true")
+    pump()
+    assert fields(view) == ["x", "b"]
+
+
+def test_replace_line_reports_new_context(view):
+    sheet(view, [["code", "a"], ["code", "b"]])
+    js(view, "focusLine(lines()[0]); true")
+    calls(view)
+    reset(view)
+    js(view, "replaceLine('x+1'); true")
+    assert calls(view) == [["x+1", "math"]]
+
+
+def test_replace_wrapped_line_replaces_whole_paragraph(view):
+    raw = "a=" + "+".join("b" * 120)
+    sheet(view, [["code", raw, "formula"], ["code", "c"]])
+    js(view, "reflow(lines()[0]); true")
+    pump()
+    assert js(view, "lines().length") >= 3
+    js(view, "lastField = lines()[1]; replaceLine('x'); true")
+    pump()
+    assert fields(view) == ["x", "c"]
+
+
+def test_replace_line_is_one_undo_step(view):
+    sheet(view, [["code", "a"], ["code", "b"]])
+    before = js(view, "undoStack.length")
+    js(view, "lastField = lines()[0]; replaceLine('x'); true")
+    pump()
+    assert js(view, "undoStack.length") == before + 1
+    js(view, "undo(); true")
+    pump()
+    assert fields(view) == ["a", "b"]
