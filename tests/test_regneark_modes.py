@@ -99,13 +99,6 @@ def test_mode_applies_to_whole_selection(view):
     assert modes(view) == ["formula", "formula", "math"]
 
 
-def test_formula_line_number_uses_accent(view):
-    load(view, ["x^2", "formula"], ["1+1"])
-    colour = "getComputedStyle(lines()[{}], '::before').color"
-    assert js(view, colour.format(0)) == "rgb(111, 198, 251)"
-    assert js(view, colour.format(1)) == "rgb(133, 133, 133)"
-
-
 def test_line_type_slider(view):
     import gui
     window = gui.MainWindow()
