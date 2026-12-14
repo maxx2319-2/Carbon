@@ -3270,89 +3270,229 @@ class Sidebar(QWidget):
         self.anim.setEndValue(0 if collapsed else SIDEBAR_WIDTH)
         self.anim.start()
 
+REGRESSION_MODELS = {"Lineær": "LinReg", "Proportional": "PropReg", "Eksponentiel": "ExpReg", "Kvadratisk": "KvadReg", "Logistisk": "LogistReg", "Harmonisk": "HarmReg"}
+
+CONTEXT_SECTIONS = {
+    "number": ["tal"],
+    "expression": ["udtryk", "tal"],
+    "assignment": ["ligning", "tal"],
+    "equation": ["ligning"],
+    "function": ["funktion"],
+    "plot": ["plot"],
+    "solve": ["løs"],
+    "regression": ["regression"],
+    "balance": ["afstem"],
+    "bjerrum": ["bjerrum"],
+}
+
+def split_call(latex):
+    m = re.fullmatch(r"\s*([^\W\d]\w*)\\left\((.*)\\right\)\s*", latex, re.S)
+    if not m:
+        return "", []
+    args, depth, start = [], 0, 0
+    for token in re.finditer(r"\\left|\\right|[(){},]", m[2]):
+        depth += {r"\left": 1, r"\right": -1, "(": 1, ")": -1, "{": 1, "}": -1}.get(token[0], 0)
+        if token[0] == "," and depth == 0:
+            args.append(m[2][start:token.start()])
+            start = token.end()
+    args.append(m[2][start:])
+    return m[1], [re.sub(r"^(\\[:,;! ]|\s)+", "", a).strip() for a in args]
+
+def join_call(name, args):
+    return rf"{name}\left({r',\:'.join(args)}\right)"
+
 class ContextPanel(QWidget):
     inserted = Signal(str)
+    replaced = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.latex = ""
-        self.hint = QLabel("Placér markøren i en matematiklinje")
+        self.target = ""
+        self.letters = []
+        self.name = ""
+        self.args = []
+        self.hint = QLabel()
         self.hint.setWordWrap(True)
 
-        self.equation = QWidget()
-        self.variable = QComboBox()
-        isolate = QPushButton("Isolér")
-        solve = QPushButton("Løs")
-        for btn in (isolate, solve):
-            btn.setFixedHeight(30)
-            btn.setStyleSheet(button_style)
-        isolate.clicked.connect(lambda: self.inserted.emit(rf"Løs\left({self.latex},\:Variabel={self.variable.currentText()}\right)"))
-        solve.clicked.connect(lambda: self.inserted.emit(rf"Løs\left({self.latex}\right)"))
-        eq_layout = QVBoxLayout(self.equation)
-        eq_layout.setContentsMargins(0, 0, 0, 0)
-        eq_layout.addWidget(QLabel("Ligning"))
-        eq_layout.addWidget(self.variable)
-        eq_layout.addWidget(isolate)
-        eq_layout.addWidget(solve)
-        self.plot_both = self.button("Plot begge sider", lambda: r"Plot\left({},\:{}\right)".format(*self.latex.split("=", 1)))
-        eq_layout.addWidget(self.plot_both)
+        add, edit = self.inserted, self.replaced
+        self.plot = self.button("Plot", add, lambda: self.plot_line(self.latex))
+        self.plot_both = self.button("Plot begge sider", add, lambda: join_call("Plot", self.latex.split("=", 1)))
+        self.function_plot = self.button("Plot", add, lambda: self.plot_line(self.latex.split("=", 1)[0]))
+        self.change_variable = self.button("Ændr variabel", edit, self.edit_variable)
+        self.change_interval = self.button("Ændr interval", edit, lambda: self.edit_arg("Interval", self.ask_interval()))
+        self.change_guess = self.button("Ændr startgæt", edit, lambda: self.edit_arg("StartGæt", self.ask_guess()))
 
-        self.expr = ""
-        self.expression = QWidget()
-        self.decimals = QSpinBox()
-        self.decimals.setRange(0, 10)
-        self.decimals.setValue(2)
-        self.plot = self.button("Plot", lambda: rf"Plot\left({self.expr}\right)")
-        ex_layout = QVBoxLayout(self.expression)
-        ex_layout.setContentsMargins(0, 0, 0, 0)
-        ex_layout.addWidget(QLabel("Udtryk"))
-        ex_layout.addWidget(self.button("Simplificér", lambda: rf"Simplificer\left({self.expr}\right)"))
-        ex_layout.addWidget(self.decimals)
-        ex_layout.addWidget(self.button("Afrund", lambda: rf"Round\left({self.expr},\:{self.decimals.value()}\right)"))
-        ex_layout.addWidget(self.plot)
-
-        self.units = QWidget()
-        self.unit = QLineEdit()
-        self.unit.setPlaceholderText("Enhed, f.eks. km")
-        un_layout = QVBoxLayout(self.units)
-        un_layout.setContentsMargins(0, 0, 0, 0)
-        un_layout.addWidget(QLabel("Enheder"))
-        un_layout.addWidget(self.unit)
-        un_layout.addWidget(self.button("Konvertér", lambda: rf"EnhedKonvertering\left({self.expr},\:{self.unit.text().strip()}\right)"))
-        un_layout.addWidget(self.button("SI", lambda: rf"EnhedKonvertering\left({self.expr},\:SI\right)"))
+        self.sections = {
+            "udtryk": self.section("Udtryk", [
+                self.plot,
+                self.button("Differentiér", add, lambda: self.differentiate(self.latex)),
+                self.button("Integrér", add, lambda: self.integrate(self.latex)),
+            ]),
+            "ligning": self.section("Ligning", [
+                self.button("Løs", add, lambda: join_call("Løs", [self.latex])),
+                self.button("Isolér", add, self.isolate),
+                self.button("Løs numerisk", add, self.solve_numeric),
+                self.button("Løs i interval", add, self.solve_interval),
+                self.plot_both,
+            ]),
+            "tal": self.section("Tal og enheder", [
+                self.button("Simplificér", add, lambda: join_call("Simplificer", [self.target])),
+                self.button("Afrund", add, self.round_line),
+                self.button("Konvertér", add, self.convert),
+                self.button("SI", add, lambda: join_call("EnhedKonvertering", [self.target, "SI"])),
+            ]),
+            "funktion": self.section("Funktion", [
+                self.function_plot,
+                self.button("Differentiér", add, lambda: self.differentiate(self.latex.split("=", 1)[0])),
+                self.button("Integrér", add, lambda: self.integrate(self.latex.split("=", 1)[0])),
+            ]),
+            "plot": self.section("Plot", [
+                self.button("Ændr interval", edit, lambda: self.edit_arg("Interval", self.ask_interval())),
+                self.button("Tilføj funktion", edit, self.add_function),
+            ]),
+            "løs": self.section("Løs", [self.change_variable, self.change_interval, self.change_guess]),
+            "regression": self.section("Regression", [self.button("Skift model", edit, self.change_model)]),
+            "afstem": self.section("Afstem", [self.button("Opløsning", edit, self.change_solution)]),
+            "bjerrum": self.section("Bjerrumdiagram", [self.button("Eksportér", edit, self.export)]),
+        }
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.hint)
-        layout.addWidget(self.equation)
-        layout.addWidget(self.expression)
-        layout.addWidget(self.units)
+        for section in self.sections.values():
+            layout.addWidget(section)
         self.show_context("", "text")
 
-    def button(self, text, make):
+    def section(self, title, buttons):
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QLabel(title))
+        for btn in buttons:
+            layout.addWidget(btn)
+        return widget
+
+    def button(self, text, signal, make):
         btn = QPushButton(text)
         btn.setFixedHeight(30)
         btn.setStyleSheet(button_style)
-        btn.clicked.connect(lambda: self.inserted.emit(make()))
+        def click():
+            latex = make()
+            if latex:
+                signal.emit(latex)
+        btn.clicked.connect(click)
         return btn
+
+    def ask_text(self, label):
+        text, ok = QInputDialog.getText(self, "Carbon", label)
+        return text.strip() if ok and text.strip() else None
+
+    def ask_item(self, label, items):
+        if len(items) <= 1:
+            return items[0] if items else None
+        item, ok = QInputDialog.getItem(self, "Carbon", label, items, 0, False)
+        return item if ok else None
+
+    def ask_number(self, label, value):
+        number, ok = QInputDialog.getDouble(self, "Carbon", label, value, -1e9, 1e9, 4)
+        return f"{number:g}" if ok else None
+
+    def ask_interval(self):
+        start = self.ask_number("Fra x =", -10)
+        end = self.ask_number("Til x =", 10) if start else None
+        return rf"\left({start},{end}\right)" if end else None
+
+    def ask_guess(self):
+        guess = self.ask_text("Startgæt, f.eks. 1 eller 1, 2 ved flere variable")
+        return rf"\left({guess}\right)" if guess and "," in guess else guess
+
+    def round_line(self):
+        decimals, ok = QInputDialog.getInt(self, "Carbon", "Hvor mange decimaler?", 2, 0, 10)
+        return join_call("Round", [self.target, str(decimals)]) if ok else None
+
+    def convert(self):
+        unit = self.ask_text("Hvilken enhed vil du konvertere til?")
+        return join_call("EnhedKonvertering", [self.target, unit]) if unit else None
+
+    def plot_line(self, latex):
+        interval = self.ask_interval()
+        return join_call("Plot", [latex, f"Interval={interval}"]) if interval else None
+
+    def differentiate(self, latex):
+        var = self.ask_item("Differentiér med hensyn til hvilken variabel?", self.letters)
+        return rf"\frac{{\differentialD}}{{\differentialD {var}}}\left({latex}\right)" if var else None
+
+    def integrate(self, latex):
+        var = self.ask_item("Integrér med hensyn til hvilken variabel?", self.letters)
+        return rf"\int\left({latex}\right)\,\differentialD {var}" if var else None
+
+    def isolate(self):
+        var = self.ask_item("Hvilken variabel vil du isolere?", self.letters)
+        return join_call("Løs", [self.latex, f"Variabel={var}"]) if var else None
+
+    def solve_numeric(self):
+        var = self.ask_item("Hvilken variabel vil du løse for?", self.letters)
+        guess = self.ask_number("Startgæt", 1) if var else None
+        return join_call("NumeriskLøs", [self.latex, f"Variabel={var}", f"StartGæt={guess}"]) if guess else None
+
+    def solve_interval(self):
+        interval = self.ask_interval()
+        return join_call("Løs", [self.latex, f"Interval={interval}"]) if interval else None
+
+    def edit_arg(self, key, value):
+        if not value:
+            return None
+        args = [a for a in self.args if not re.match(rf"{key}\s*=", a)]
+        return join_call(self.name, args + [f"{key}={value}"])
+
+    def edit_variable(self):
+        letters = interpreter.line_context(Latex_to_calc(self.args[0]), "formula")[1] or []
+        return self.edit_arg("Variabel", self.ask_item("Hvilken variabel vil du løse for?", letters))
+
+    def add_function(self):
+        function = self.ask_text("Hvilken funktion vil du tilføje?")
+        if not function:
+            return None
+        functions = [a for a in self.args if "=" not in a]
+        options = [a for a in self.args if "=" in a]
+        return join_call("Plot", functions + [function] + options)
+
+    def change_model(self):
+        model = self.ask_item("Hvilken model?", list(REGRESSION_MODELS))
+        return join_call(REGRESSION_MODELS[model], self.args) if model else None
+
+    def change_solution(self):
+        solution = self.ask_item("Hvilken opløsning?", ["Ingen", "syre", "base"])
+        if not solution:
+            return None
+        return join_call("Afstem", self.args[:1] + ([] if solution == "Ingen" else [solution]))
+
+    def export(self):
+        return None if "export" in self.args else join_call("BjerrumDiagram", self.args + ["export"])
 
     def show_context(self, latex, mode):
         calc = Latex_to_calc(latex)
         kind, data = interpreter.line_context(calc, mode)
-        letters = data if kind == "equation" else None
-        if kind == "assignment":
-            letters = interpreter.line_context(calc, "formula")[1]
         self.latex = latex
-        self.expr = data if kind == "assignment" else latex
-        self.hint.setVisible(kind == "none")
-        self.equation.setVisible(bool(letters))
-        self.expression.setVisible(kind in ("expression", "assignment"))
-        self.units.setVisible(kind in ("expression", "assignment"))
-        self.plot.setVisible(kind == "expression" and data == ["x"])
-        self.plot_both.setVisible(letters == ["x"])
-        if letters:
-            self.variable.clear()
-            self.variable.addItems(letters)
+        self.name, self.args = split_call(latex)
+        if kind in ("plot", "solve", "regression", "balance", "bjerrum") and self.name != data:
+            kind = "other"
+        self.target = data if kind == "assignment" else latex
+        self.letters = data if kind in ("expression", "equation", "function") else []
+        if kind == "assignment":
+            self.letters = interpreter.line_context(calc, "formula")[1] or []
+        shown = [s for s in CONTEXT_SECTIONS.get(kind, []) if s != "ligning" or self.letters]
+        for key, section in self.sections.items():
+            section.setVisible(key in shown)
+        self.hint.setText("Placér markøren i en matematiklinje" if kind == "none" else "Ingen værktøjer til denne linje")
+        self.hint.setVisible(not shown)
+        self.plot.setVisible(self.letters == ["x"])
+        self.plot_both.setVisible(self.letters == ["x"])
+        self.function_plot.setVisible(self.letters == ["x"])
+        self.change_variable.setVisible(self.name in ("Løs", "NumeriskLøs"))
+        self.change_interval.setVisible(self.name in ("Løs", "SystemLøs"))
+        self.change_guess.setVisible(self.name in ("NumeriskLøs", "SystemLøs"))
 
 class PanelPage(QWidget):
     def __init__(self, keys, icon, parent=None):
@@ -4533,6 +4673,7 @@ class MainWindow(QMainWindow):
         self.regneark_sidebar = sidebar
         self.context_panel = ContextPanel()
         self.context_panel.inserted.connect(lambda latex: (self.interpreter_view.page().runJavaScript(f"addLineBelow({json.dumps(latex)})"), self.interpreter_view.setFocus()))
+        self.context_panel.replaced.connect(lambda latex: (self.interpreter_view.page().runJavaScript(f"replaceLine({json.dumps(latex)})"), self.interpreter_view.setFocus()))
         self.context_sidebar = Sidebar([(None, self.context_panel)], side="right")
         layout.addWidget(self.context_sidebar, 0, 2, 3, 1)
         self.interpreter_stack.setContentsMargins(sidebar.handle.width(), 0, self.context_sidebar.handle.width(), 0)

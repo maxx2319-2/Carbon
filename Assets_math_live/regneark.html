@@ -1447,6 +1447,21 @@
         run();
 }
 
+    function replaceLine(latex) {
+        let at = lastField ?? first;
+        while (isOut(at)) at = at.previousElementSibling;
+        const [head, ...rest] = paragraphOf(at);
+        rest.forEach(mf => { clearOutput(mf); mf.remove(); });
+        clearOutput(head);
+        setLine(head, latex);
+        reflow(head);
+        lastField = head;
+        focusLine(head);
+        sendContext(head);
+        record();
+        run();
+}
+
     function insertLatex(latex) {
         clearSel();
         const mf = lastField ?? first;
