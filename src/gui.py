@@ -4536,6 +4536,7 @@ class MainWindow(QMainWindow):
         self.context_sidebar = Sidebar([(None, self.context_panel)], side="right")
         layout.addWidget(self.context_sidebar, 0, 2, 3, 1)
         self.interpreter_stack.setContentsMargins(sidebar.handle.width(), 0, self.context_sidebar.handle.width(), 0)
+        self.context_sidebar.anim.valueChanged.connect(lambda w: self.interpreter_stack.setContentsMargins(sidebar.handle.width(), 0, self.context_sidebar.handle.width() + w, 0))
         layout.addWidget(bar, 0, 1)
         layout.addWidget(tab_strip, 1, 1)
         layout.addWidget(self.interpreter_stack, 2, 0, 1, 3)

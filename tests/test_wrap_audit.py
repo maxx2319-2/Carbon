@@ -13,6 +13,7 @@ P = ("III-1 og III-2 er syge og dette kan ses på figur 2.4 hvor de kun har de k
      "homozygot gg. Dette kan igen ses på figur 2.3 hvor at de begge er syge og har fået det recessive gen fra begge "
      "deres heterozygote forældre.")
 FORMULA = r"a\cdot b+" * 22 + "c"
+SHORT = "a " * 250 + "a"
 
 
 @pytest.fixture
@@ -256,68 +257,87 @@ def test_backspace_on_a_selection_across_rows_rewraps_the_paragraph(view):
     assert underfull(view) == 0
 
 
-def test_resizing_the_window_reflows_text(view):
-    paragraph(view)
-    width = js(view, "editor.clientWidth")
-    try:
-        view.resize(1000, 400)
-        pump(800)
-        wider = js(view, "editor.clientWidth")
-        if wider > width:
-            assert underfull(view) == 0
-        view.resize(420, 400)
-        pump(800)
-        assert all(r["fits"] for r in state(view))
-    finally:
-        view.resize(600, 400)
-        pump(500)
+ON_PAPER = "lines().every(l => base(l).right <= editor.getBoundingClientRect().left + editor.clientWidth - parseFloat(getComputedStyle(editor).paddingRight) + 1)"
 
 
-def test_dragging_the_window_edge_ends_with_rows_that_fit(view):
-    paragraph(view)
+def rows(view):
+    return [(r["raw"], r["cont"]) for r in state(view)]
+
+
+def sized(view, width):
+    view.resize(width, 400)
+    pump(500)
+
+
+def test_resizing_the_window_keeps_the_rows(view):
     try:
-        for width in range(600, 400, -20):
-            view.resize(width, 400)
-            pump(30)
-        pump(800)
-        assert all(r["fits"] for r in state(view))
-        assert underfull(view) == 0
-        assert text_of(view) == P
+        sized(view, 1000)
+        paragraph(view)
+        before = rows(view)
+        assert len(before) > 1
+        for width in (420, 600, 1400, 1000):
+            sized(view, width)
+            assert rows(view) == before
     finally:
-        view.resize(600, 400)
-        pump(500)
+        sized(view, 600)
+
+
+def test_text_wraps_the_same_in_any_window_width(view):
+    try:
+        sized(view, 1000)
+        paragraph(view)
+        wide = rows(view)
+        sized(view, 500)
+        paragraph(view)
+        assert rows(view) == wide
+    finally:
+        sized(view, 600)
+
+
+def test_rows_fit_on_the_paper_in_a_wide_window(view):
+    try:
+        sized(view, 1000)
+        paragraph(view)
+        assert js(view, ON_PAPER)
+        assert js(view, "editor.scrollWidth <= editor.clientWidth")
+    finally:
+        sized(view, 600)
+
+
+def test_narrow_window_scrolls_sideways(view):
+    try:
+        sized(view, 700)
+        paragraph(view)
+        assert js(view, "editor.scrollWidth > editor.clientWidth")
+    finally:
+        sized(view, 600)
 
 
 def test_resizing_keeps_the_sheet_saved_and_adds_no_undo_step(view):
-    paragraph(view)
-    js(view, "markSaved(); true")
-    steps = js(view, "undoStack.length")
-    view.resize(420, 400)
-    pump(800)
-    assert len(state(view)) > 3
-    assert js(view, "JSON.stringify(getSheet()) === savedSheet")
-    assert js(view, "undoStack.length") == steps
+    try:
+        sized(view, 1000)
+        paragraph(view)
+        js(view, "markSaved(); true")
+        steps = js(view, "undoStack.length")
+        sized(view, 420)
+        assert js(view, "JSON.stringify(getSheet()) === savedSheet")
+        assert js(view, "undoStack.length") == steps
+    finally:
+        sized(view, 600)
 
 
-def test_undo_after_resizing_gives_rows_that_fit(view):
-    paragraph(view)
-    press(view, Qt.Key_End)
-    typed(view, " ekstra")
-    view.resize(420, 400)
-    pump(800)
-    js(view, "undo(); true")
-    pump(600)
-    assert text_of(view) == P
-    assert all(r["fits"] for r in state(view))
-    assert underfull(view) == 0
-
-
-def test_scrollbar_appearing_rewraps_text(view):
-    paragraph(view)
-    js(view, "setSheet([...getSheet(), ...Array(40).fill(['code', 'x'])]); true")
-    pump(800)
-    assert js(view, "editor.scrollHeight > editor.clientHeight")
-    assert all(r["fits"] for r in state(view))
+def test_text_wraps_the_same_with_and_without_the_scrollbar(view):
+    try:
+        sized(view, 1000)
+        paragraph(view, SHORT)
+        without = rows(view)
+        load(view, *[["x"]] * 40, ["", "text"], line=40)
+        typed(view, SHORT)
+        assert js(view, "editor.scrollHeight > editor.clientHeight")
+        assert rows(view)[40:] == without
+        assert js(view, ON_PAPER)
+    finally:
+        sized(view, 600)
 
 
 def test_font_size_change_covers_the_whole_paragraph(view):
@@ -383,16 +403,20 @@ def test_switching_a_middle_row_and_back_restores_the_text(view):
 
 
 def test_selecting_rows_switches_only_those_rows_and_back(view):
-    paragraph(view)
+    paragraph(view, P + " " + P)
+    assert len(state(view)) >= 4
     js(view, "focusLine(lines()[1]); sel = {anchor: {mf: lines()[1], offset: 0}, focus: {mf: lines()[2], offset: 4}}; setMode('formula'); clearSel(); true")
     pump(600)
     rows = state(view)
-    assert rows[0]["mode"] == "text" and rows[-1]["mode"] == "text"
-    assert [r["mode"] for r in rows[1:-1]] == ["formula"] * (len(rows) - 2)
+    modes = [r["mode"] for r in rows]
+    last = len(modes) - 1 - modes[::-1].index("formula")
+    assert modes[0] == "text" and modes[-1] == "text"
+    assert modes[1:last + 1] == ["formula"] * last
+    assert all(m == "text" for m in modes[last + 1:])
     assert all(r["fits"] for r in rows)
-    js(view, f"focusLine(lines()[1]); sel = {{anchor: {{mf: lines()[1], offset: 0}}, focus: {{mf: lines()[{len(rows) - 2}], offset: 1}}}}; setMode('text'); clearSel(); true")
+    js(view, f"focusLine(lines()[1]); sel = {{anchor: {{mf: lines()[1], offset: 0}}, focus: {{mf: lines()[{last}], offset: 1}}}}; setMode('text'); clearSel(); true")
     pump(600)
-    assert text_of(view) == P
+    assert text_of(view) == P + " " + P
 
 
 def test_long_math_line_switched_to_text_wraps(view):

@@ -736,9 +736,10 @@
         mf.onScrollIntoView = undefined;
     }
 
+    const PAPER = 750;
     function room(mf) {
         const sides = (el, prop) => { const s = getComputedStyle(el); return parseFloat(s[prop + "Left"]) + parseFloat(s[prop + "Right"]); };
-        return editor.clientWidth - sides(editor, "padding") - sides(mf, "margin") - [mf, ...mf.shadowRoot.querySelectorAll("[part=container], [part=content]")].reduce((sum, el) => sum + sides(el, "padding"), 0);
+        return PAPER - sides(mf, "margin") - [mf, ...mf.shadowRoot.querySelectorAll("[part=container], [part=content]")].reduce((sum, el) => sum + sides(el, "padding"), 0);
     }
 
     function cut(mf) {
