@@ -943,6 +943,8 @@ def calculus_call(s, i, kind):
 
     body, end = calculus_operand(s, i)
     if kind == "sum":
+        if not scripts:
+            return f"Sum({Latex_to_calc(body)})", end
         k, a = scripts["_"].split("=", 1)
         return f"summation({Latex_to_calc(body)}, ({k}, {a}, {scripts['^']}))", end
     x, a = scripts["_"].split("->", 1)
@@ -4467,6 +4469,7 @@ class MainWindow(QMainWindow):
                 ("Integral_ab.svg", r"\int_{#?}^{#?}#?\,\differentialD #?"),
                 ("Ddx.svg", r"\frac{\differentialD}{\differentialD #?}\left(#?\right)"),
                 ("Lim.svg", r"\lim_{#?\to#?}\left(#?\right)"),
+                ("∑", r"\sum\left(#?\right)"),
                 ("Sum.svg", r"\sum_{#?=#?}^{#?}\left(#?\right)"),
             ], insert)),
             ("Græsk", symbol_grid([(char, "\\" + name) for name, char in GREEK.items()], insert)),
