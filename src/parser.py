@@ -42,6 +42,7 @@ FUNCTIONS = {
     "Radians": math.radians,
     "Gamma": math.gamma,
     "Erf": math.erf,
+    "Sum": lambda *xs: sum(xs),
 }
 
 CONSTANTS = {
@@ -70,6 +71,7 @@ CONSTANTS = {
 
 VECTOR_FUNCTIONS = {
     "Abs": abs,
+    "Sum": lambda v: quantity(sum(v.cordinates), v.unit.dimension, v.unit.current_units),
     "Det": Vector.det,
     "EnhedsVektor": Vector.enhedsvektor,
     "VinkelVektor": lambda a, b: math.degrees(Vector.vinkel_mellem_vektorer(a, b)),

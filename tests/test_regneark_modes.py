@@ -104,7 +104,7 @@ def test_line_type_slider(view):
     window = gui.MainWindow()
     pump(2500)
     slider = window.line_type
-    assert [b.text() for b in slider.buttons.values()] == ["Matematik", "Tekst", "Formel"]
+    assert [b.text() for b in slider.buttons.values()] == ["Mat", "Tekst", "Formel"]
     slider.buttons["text"].click()
     pump()
     assert json.loads(js(window.interpreter_view, "JSON.stringify(lines().map(modeOf))")) == ["text"]
