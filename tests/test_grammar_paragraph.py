@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEventLoop, QTimer
 
-from test_wrap_audit import view, js, pump, text_of, state, focus
+from test_wrap_audit import view, js, pump, text_of, state, focus, split
 
 CORPUS = (Path(__file__).parent / "grammar" / "corpus.js").read_text(encoding="utf-8")
 
@@ -18,9 +18,7 @@ def js_long(view, code, ms=180000):
 
 
 def rows(view, *texts):
-    sheet = [["code", "\\text{" + texts[0] + "}", "text"]] + [["code", "\\text{" + t + "}", "text", "", "wrap"] for t in texts[1:]]
-    js(view, f"setSheet({json.dumps(sheet)}); document.activeElement.blur(); true")
-    pump(400)
+    split(view, *texts)
 
 
 def rules(view):
@@ -35,7 +33,8 @@ def pick_fix(view, row):
 def test_corpus_gives_the_same_result_wherever_a_sentence_wraps(view):
     report = json.loads(js_long(view, "(() => {" + CORPUS + r"""
         const latex = line => line.split(/(\$[^$]+\$)/).filter(p => p).map(p => /^\$.+\$$/.test(p) ? p.slice(1, -1) : "\\text{" + p.replace(/[%&#{}]/g, "\\$&").replace(/(?<= ) /g, "\\;") + "}").join("");
-        setSheet([["code", "", "text"], ["code", "", "text", "", "wrap"]]);
+        setSheet([["code", "", "text"]]);
+        newLine(first, "", "text").dataset.wrap = "1";
         document.activeElement.blur();
         const [r0, r1] = lines();
         const found = () => [...new Map([r0, r1].flatMap(r => grammarIssues(r, true)).map(g => [g.rule + g.from + ":" + g.to, g.rule])).values()].sort().join(",");

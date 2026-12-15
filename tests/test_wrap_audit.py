@@ -63,6 +63,12 @@ def paragraph(view, text=P, mode="text"):
     typed(view, text)
 
 
+def split(view, *texts):
+    raws = json.dumps(["\\text{" + t + "}" for t in texts])
+    js(view, f"(raws => {{ setSheet([['code', raws[0], 'text']]); let last = first; for (const raw of raws.slice(1)) {{ last = newLine(last, raw, 'text'); last.dataset.wrap = '1'; }} current = snapshot(); document.activeElement.blur(); return true; }})({raws})")
+    pump(400)
+
+
 def focus(view, row, position):
     js(view, f"clearSel(); focusLine(lines()[{row}]); lines()[{row}].position = {position}; true")
     pump(200)
@@ -154,10 +160,69 @@ def test_save_and_load_keep_the_paragraph(view):
     assert state(view) == wrapped
 
 
+def loaded_cleanly(view):
+    assert js(view, "JSON.stringify(getSheet()) === savedSheet")
+    assert js(view, "undoStack.length") == 0
+
+
 def test_loading_a_long_unwrapped_text_line_wraps_it(view):
     load(view, [r"\text{" + P + "}", "text"])
     pump(600)
-    assert all(r["fits"] for r in state(view))
+    rows = state(view)
+    assert len(rows) > 1
+    assert all(r["fits"] for r in rows)
+    assert underfull(view) == 0
+    assert text_of(view) == P
+    loaded_cleanly(view)
+
+
+def test_loading_rows_wrapped_for_a_narrower_paper_rewraps_them(view):
+    words = P.split(" ")
+    pieces = [" ".join(words[i:i + 5]) for i in range(0, len(words), 5)]
+    load(view, *[[r"\text{" + piece + (" " if i < len(pieces) - 1 else "") + "}", "text", "", "wrap" if i else ""] for i, piece in enumerate(pieces)])
+    pump(600)
+    assert len(state(view)) < len(pieces)
+    assert underfull(view) == 0
+    assert text_of(view) == P
+    loaded_cleanly(view)
+
+
+def test_loading_a_long_formula_line_wraps_it(view):
+    load(view, [FORMULA, "formula"])
+    pump(600)
+    rows = state(view)
+    assert len(rows) > 1
+    assert all(r["fits"] for r in rows)
+    loaded_cleanly(view)
+
+
+@pytest.mark.parametrize("folded", ["", " collapsed"])
+def test_loading_a_long_line_in_a_section_keeps_it_in_the_section(view, folded):
+    load(view, [r"\text{Afsnit}", "section", "1" + folded], [r"\text{" + P + "}", "text"], ["x", "math"])
+    pump(600)
+    n = int(js(view, "lines().length")) - 2
+    assert n > 1
+    assert js(view, "lines().slice(1, -1).every(l => depthOf(l) === 1) && depthOf(lines().at(-1)) === 0")
+    assert js(view, f"lines().slice(1, -1).every(l => l.classList.contains('folded') === {str(bool(folded)).lower()})")
+    assert json.loads(js(view, "JSON.stringify(getSheet()[0])"))[3] == f"{n}{folded}"
+    loaded_cleanly(view)
+
+
+def test_opening_a_file_on_startup_wraps_long_lines():
+    v = QWebEngineView()
+    v.resize(1000, 400)
+    v.show()
+    rows = [["code", r"\text{" + P + "}", "text"]]
+    loop = QEventLoop()
+    v.loadFinished.connect(lambda ok: (v.page().runJavaScript(f"setSheet({json.dumps(rows)})"), QTimer.singleShot(1000, loop.quit)))
+    v.load(QUrl.fromLocalFile(str(resource_path("Assets_math_live/regneark.html"))))
+    QTimer.singleShot(10000, loop.quit)
+    loop.exec()
+    try:
+        assert js(v, "lines().length") > 1
+        assert all(r["fits"] for r in state(v))
+    finally:
+        v.close()
 
 
 def clip(view, kind, data=None):
@@ -447,16 +512,14 @@ def test_grammar_error_across_a_real_row_break_is_found(view):
         if js(view, "spell.grammar !== null"):
             break
         pump(100)
-    js(view, r"""setSheet([["code", "\\text{Formålet er at }", "text"], ["code", "\\text{bestemmer koncentrationen.}", "text", "", "wrap"]]); document.activeElement.blur(); true""")
-    pump(400)
+    split(view, "Formålet er at ", "bestemmer koncentrationen.")
     rules = json.loads(js(view, "JSON.stringify(lines().flatMap(l => grammarIssues(l, true).map(g => g.rule)))"))
     assert js(view, "isCont(lines()[1])")
     assert "R1" in rules
 
 
 def test_no_grammar_false_alarm_across_a_real_row_break(view):
-    js(view, r"""setSheet([["code", "\\text{Vi har lært, at syrer }", "text"], ["code", "\\text{har en lav pH.}", "text", "", "wrap"]]); document.activeElement.blur(); true""")
-    pump(400)
+    split(view, "Vi har lært, at syrer ", "har en lav pH.")
     assert js(view, "isCont(lines()[1])")
     assert json.loads(js(view, "JSON.stringify(lines().flatMap(l => grammarIssues(l, true).map(g => g.rule)))")) == []
 
@@ -476,3 +539,16 @@ def test_squiggles_stay_inside_their_rows_after_reflow(view):
         return [...l.shadowRoot.querySelectorAll('.spell > div')].map(d => parseFloat(d.style.top)).filter(t => !(t >= 0 && t <= h)).map(t => [i, t, h]);
     }))"""))
     assert bad == []
+
+
+def test_loading_a_long_line_in_a_subsection_fits_at_once(view):
+    load(view, [r"\text{Afsnit}", "section", "3"], [r"\text{Første linje}", "text"], [r"\text{Under}", "section", "1"], [r"\text{" + P + "}", "text"])
+    pump(600)
+    assert all(r["fits"] for r in state(view))
+
+
+def test_typing_in_a_subsection_wraps_rows_that_fit(view):
+    load(view, [r"\text{Afsnit}", "section", "2"], [r"\text{Under}", "section", "1"], ["", "text"], line=2)
+    typed(view, P)
+    assert len(state(view)) > 3
+    assert all(r["fits"] for r in state(view))

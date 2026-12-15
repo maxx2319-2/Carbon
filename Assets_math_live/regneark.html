@@ -9,9 +9,12 @@
     #editor { height: 100%; overflow-y: auto; padding: 8px max(12px, calc(50% - 400px)) 8px max(48px, calc(50% - 364px)); background: linear-gradient(var(--bg), var(--bg)) center / 825px 100% no-repeat; box-sizing: border-box; cursor: text; counter-reset: line; margin-right: 4px;}
     #editor > math-field:not([data-mode])::before {color: #fff;}
     #editor > math-field[data-mode=section] { font-size: 22px; border-radius: 0 4px 4px 0; }
-    #editor > math-field[data-mode=section]:not([data-depth]) { margin-top: 6px; }
+    #editor > math-field[data-mode=section]:not([data-depth]):not(.title-cont) { margin-top: 6px; }
     #editor > math-field[data-mode=section]::before { content: "\25BE  " counter(line); color: #fff; cursor: pointer; }
     #editor > math-field[data-mode=section][data-collapsed]::before { content: "\25B8  " counter(line); }
+    #editor > math-field.title-cont::before { content: counter(line); cursor: inherit; }
+    #editor > math-field.title-cont { border-top-right-radius: 0; }
+    #editor > math-field[data-mode=section]:has(+ .title-cont) { border-bottom-right-radius: 0; }
     #editor > .in-section { border-radius: 0; }
     #editor > .section-last { margin-bottom: 4px; }
     #editor > .folded { height: 0 !important; min-height: 0; padding-top: 0; padding-bottom: 0; margin: 0; border: 0; overflow: hidden; }
@@ -115,6 +118,7 @@
         #editor > math-field[data-mode=section] { font-size: 18pt; font-weight: 600; margin-top: 20px; break-after: avoid; }
         #editor > math-field[data-mode=section][data-depth="1"] { font-size: 15pt; }
         #editor > math-field[data-mode=section][data-depth="2"] { font-size: 13pt; }
+        #editor > math-field.title-cont { margin-top: 0; }
         #editor > math-field[data-mode=pagebreak] { break-after: page; height: 0; }
         #editor > math-field[data-mode=pagebreak]::after { content: none; }
         math-field { --caret-color: transparent; }
@@ -561,7 +565,7 @@
 
     function selectedRows() {
         const parts = selectedParts(), top = Math.min(...parts.map(([mf]) => depthOf(mf)));
-        return parts.map(([mf, raw]) => [modeOf(mf) === "picture" ? mf.picture : raw, modeOf(mf), mf.style.fontSize, depthOf(mf) - top]);
+        return parts.map(([mf, raw]) => [modeOf(mf) === "picture" ? mf.picture : raw, modeOf(mf), mf.style.fontSize, depthOf(mf) - top, ...(isTitleCont(mf) ? ["line"] : [])]);
     }
 
     function deleteSel() {
@@ -614,8 +618,9 @@
         else setLine(mf, before);
         let last = mf;
         const made = [mf];
-        for (const [raw, m = mode, size = "", rel = 0] of rows) {
+        for (const [raw, m = mode, size = "", rel = 0, title] of rows) {
             last = newLine(last, raw, m, size);
+            if (title) last.dataset.title = "1";
             made.push(last);
             if (depth + rel) last.dataset.depth = Math.min(depth + rel, 3); else delete last.dataset.depth;
         }
@@ -703,7 +708,7 @@
         return mf;
     }
 
-    const wraps = mf => ["text", "formula"].includes(modeOf(mf));
+    const wraps = mf => ["text", "formula", "section"].includes(modeOf(mf));
     const isCont = mf => !!mf?.dataset.wrap && wraps(mf) && [mf, prevLine(mf)].every(l => l && modeOf(l) === modeOf(mf));
     const isGap = atom => atom.mode === "text" && (atom.value === " " || atom.type === "spacing");
     const base = mf => mf.shadowRoot.querySelector(".ML__base").getBoundingClientRect();
@@ -795,7 +800,7 @@
             setLine(line, head);
             if (cont && !joined && at.mf === next) at.pos += shift;
             if (cont) setLine(next, joined ? tail : joinLatex(tail, latexOf(next)));
-            else { next = newLine(line, tail, modeOf(line), line.style.fontSize); next.dataset.wrap = "1"; }
+            else { next = newLine(line, tail, modeOf(line), line.style.fontSize); next.dataset.wrap = "1"; next.style.paddingLeft = line.style.paddingLeft; if (line.dataset.depth) next.dataset.depth = line.dataset.depth; }
             if (move) at = { mf: next, pos: at.pos - k };
             changed = true;
             line = next;
@@ -815,6 +820,7 @@
     }
 
     function record() {
+        fillSections();
         const next = snapshot();
         if (current && JSON.stringify([current.raws, current.modes, current.sizes, current.depths]) !== JSON.stringify([next.raws, next.modes, next.sizes, next.depths])) { undoStack.push(current); redoStack.length = 0; }
         spellChanged(current, next);
@@ -970,16 +976,6 @@
         }
 
         const prev = prevLine(mf), next = nextLine(mf);
-        if (e.key === "Enter" && modeOf(mf) === "section") {
-            stop();
-            let last = mf;
-            if (mf.dataset.collapsed) while (last.nextElementSibling && (isOut(last.nextElementSibling) || depthOf(last.nextElementSibling) > depthOf(mf))) last = last.nextElementSibling;
-            const line = newLine(last);
-            if (mf.dataset.collapsed) { if (depthOf(mf)) line.dataset.depth = depthOf(mf); else delete line.dataset.depth; }
-            focusLine(line, "start");
-            record();
-            return;
-        }
         if (e.key === "Enter") {
             stop();
             clearOutput(mf);
@@ -988,6 +984,7 @@
             const after = clean(mf, mf.getValue(mf.position, mf.lastOffset, "latex"));
             setLine(mf, before);
             const line = newLine(mf, after, modeOf(mf), mf.style.fontSize);
+            if (modeOf(mf) === "section") { line.dataset.title = "1"; if (mf.dataset.depth) line.dataset.depth = mf.dataset.depth; }
             line.textSize = text ? mf.style.fontSize : mf.textSize;
             line.textStyle = style;
             focusLine(line, "start");
@@ -998,13 +995,14 @@
             return;
         }
     
-        if (e.key === "Backspace" && atStart && modeOf(mf) === "section") { stop(); const back = shownBefore(mf); removeSection(mf); focusLine(back ?? first, back ? "end" : "start"); record(); return; }
-        if (e.key === "Backspace" && atStart && prev && (modeOf(prev) === "section" || prev.classList.contains("folded"))) { stop(); const back = shownBefore(mf); if (!mf.lastOffset) { clearOutput(mf); mf.remove(); } focusLine(back, "end"); record(); return; }
-        if (e.key === "Delete" && atEnd && next && modeOf(next) === "section") { stop(); removeSection(next); record(); return; }
-        if (e.key === "Delete" && atEnd && modeOf(mf) === "section") { stop(); return; }
+        if (e.key === "Backspace" && atStart && isCont(mf)) { stop(); focusLine(prev); prev.executeCommand("deleteBackward"); return; }
+        if (e.key === "Delete" && atEnd && isCont(next)) { stop(); focusLine(next, "start"); next.executeCommand("deleteForward"); return; }
+        if (e.key === "Backspace" && atStart && modeOf(mf) === "section" && !isTitleCont(mf)) { stop(); const back = shownBefore(mf); removeSection(mf); focusLine(back ?? first, back ? "end" : "start"); record(); return; }
+        if (e.key === "Backspace" && atStart && prev && !isTitleCont(mf) && (modeOf(prev) === "section" || prev.classList.contains("folded"))) { stop(); const back = shownBefore(mf); if (!mf.lastOffset) { clearOutput(mf); mf.remove(); } focusLine(back, "end"); record(); return; }
+        if (e.key === "Delete" && atEnd && next && modeOf(next) === "section" && !isTitleCont(next)) { stop(); removeSection(next); record(); return; }
+        if (e.key === "Delete" && atEnd && modeOf(mf) === "section" && !isTitleCont(next)) { stop(); return; }
 
         if (e.key === "Backspace" && atStart && prev && ["picture", "pagebreak"].includes(modeOf(prev))) { stop(); if (!mf.lastOffset) { clearOutput(mf); mf.remove(); } prev.focus(); record(); return; }
-        if (e.key === "Backspace" && atStart && isCont(mf)) { stop(); focusLine(prev); prev.executeCommand("deleteBackward"); return; }
         if (e.key === "Backspace" && atStart && prev) {
             stop();
             if (!joinFits(prev, joinLatex(latexOf(prev), latexOf(mf)))) return;
@@ -1019,7 +1017,6 @@
             record();
             return;
         }
-        if (e.key === "Delete" && atEnd && isCont(next)) { stop(); focusLine(next, "start"); next.executeCommand("deleteForward"); return; }
         if (e.key === "Delete" && atEnd && next) {
             stop();
             if (!joinFits(mf, joinLatex(latexOf(mf), latexOf(next)))) return;
@@ -1209,6 +1206,7 @@
         clearSel();
         let at = lastField ?? first;
         while (isOut(at)) at = at.previousElementSibling;
+        if (modeOf(at) === "section") at = titleOf(at)[0];
         const header = newLine(at,"","section");
         at.before(header);
         if (at === first) { first.placeholder = ""; first = header; }
@@ -1315,7 +1313,16 @@
     document.addEventListener("cut", copyPicture, true);
 
     const headerOf = el => { while (el && (modeOf(el) !== "section" || el.classList.contains("folded"))) el = el.previousElementSibling; return el; };
-    const sectionLength = header => { let n = 0; for (let el = header.nextElementSibling; el && (isOut(el) || depthOf(el) > depthOf(header)); el = el.nextElementSibling) if (!isOut(el)) n++; return n; };
+    const isTitleCont = el => !!el && modeOf(el) === "section" && !!(el.dataset.wrap || el.dataset.title) && prevLine(el)?.dataset.mode === "section";
+    const titleOf = mf => { let head = mf; while (isTitleCont(head)) head = prevLine(head); const rows = [head]; for (let next = nextLine(head); isTitleCont(next); next = nextLine(next)) rows.push(next); return rows; };
+    const sectionLength = header => { let n = 0; for (let el = header.nextElementSibling; el && (isOut(el) || isTitleCont(el) || depthOf(el) > depthOf(header)); el = el.nextElementSibling) if (!isOut(el) && !(modeOf(el) === "section" && isCont(el))) n++; return n; };
+
+    function fillSections() {
+        for (const head of lines().filter(el => modeOf(el) === "section" && !isTitleCont(el))) {
+            const last = titleOf(head).at(-1), body = nextLine(last);
+            if (!body || depthOf(body) <= depthOf(head)) newLine(last);
+        }
+    }
 
     function refold() {
         const open = [], marks = new Map();
@@ -1323,7 +1330,17 @@
         const close = () => { const s = open.pop(); mark(s.last, { x: s.x, y: "100%", w: "12px", h: "2px" }); s.last.classList.add("section-end"); if (!open.length) s.last.classList.add("section-last"); };
         let folded = false;
         for (const el of editor.children) {
-            el.classList.remove("section-end", "section-last", "in-section");
+            el.classList.remove("section-end", "section-last", "in-section", "title-cont");
+            if (isTitleCont(el)) {
+                const s = open.at(-1), depth = s.header.dataset.depth;
+                if (el.dataset.depth !== depth) { if (depth) el.dataset.depth = depth; else delete el.dataset.depth; }
+                folded = open.slice(0, -1).some(o => o.header.dataset.collapsed);
+                el.classList.add("title-cont");
+                el.classList.toggle("folded", folded);
+                open.forEach(o => { mark(el, { x: o.x, y: "0", w: "2px", h: "100%" }); if (!folded) o.last = el; });
+                mark(el, { x: s.x, y: "0", w: "100%", h: "100%", color: "#4d4d4d" });
+                continue;
+            }
             const header = !isOut(el) && modeOf(el) === "section";
             const stored = depthOf(el);
             if (!isOut(el)) {
@@ -1358,8 +1375,8 @@
     const shownBefore = el => { do el = el.previousElementSibling; while (el && (isOut(el) || el.classList.contains("folded"))); return el; };
 
     function removeSection(header) {
-        const gone = [header];
-        if (header.dataset.collapsed) for (let el = header.nextElementSibling; el && (isOut(el) || depthOf(el) > depthOf(header)); el = el.nextElementSibling) gone.push(el);
+        const gone = titleOf(header);
+        if (header.dataset.collapsed) for (let el = gone.at(-1).nextElementSibling; el && (isOut(el) || depthOf(el) > depthOf(header)); el = el.nextElementSibling) gone.push(el);
         gone.forEach(el => el.remove());
         if (!lines().length) newLine();
         first = lines()[0];
@@ -1374,7 +1391,7 @@
 
     editor.addEventListener("pointerdown", e => {
         const header = e.target;
-        if (modeOf(header) !== "section" || e.clientX >= header.getBoundingClientRect().left) return;
+        if (modeOf(header) !== "section" || isTitleCont(header) || e.clientX >= header.getBoundingClientRect().left) return;
         e.preventDefault();
         e.stopPropagation();
         window.addEventListener("pointerup", () => sel || toggleSection(header), { once: true, capture: true });
@@ -1604,8 +1621,8 @@
 
 
     function getSheet(){
-        return [...editor.children].map(el => {
-            if (!isOut(el) && modeOf(el) === "section") return ["code", latexOf(el), "section", sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")];
+        return [...editor.children].filter(el => !(modeOf(el) === "section" && isCont(el))).map(el => {
+            if (!isOut(el) && modeOf(el) === "section") return ["code", paragraphOf(el).map(latexOf).reduce(joinLatex), "section", ...(isTitleCont(el) ? ["0", "line"] : [sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")])];
             if (!isOut(el)) return modeOf(el) === "math" ? ["code", strip(el.value)] : ["code", rawOf(el), modeOf(el), ...(el.dataset.wrap ? [el.style.fontSize, "wrap"] : el.style.fontSize ? [el.style.fontSize] : [])];
             const width = el.style.width ? [el.style.width] : [];
             if (el.classList.contains("plot")) return ["plot", JSON.stringify(el.data), ...(width.length ? ["", ...width] : [])];
@@ -1630,21 +1647,25 @@
         let last = first;
         for (const [, raw, mode, size, wrap] of code.slice(1)) {
             last = newLine(last, raw, mode, mode === "section" ? "" : size);
-            if (wrap) last.dataset.wrap = "1";
+            if (wrap === "line") last.dataset.title = "1"; else if (wrap) last.dataset.wrap = "1";
         }
         const all = lines();
         const counts = [];
         all.forEach((mf, i) => {
             while (counts.length && counts.at(-1) <= 0) counts.pop();
-            if (counts.length) mf.dataset.depth = counts.length; else delete mf.dataset.depth;
+            const depth = counts.length - (code[i]?.[4] === "line" ? 1 : 0);
+            if (depth) mf.dataset.depth = depth; else delete mf.dataset.depth;
             counts.forEach((c, j) => counts[j] = c - 1);
-            if (code[i]?.[2] !== "section") return;
+            if (code[i]?.[2] !== "section" || code[i]?.[4] === "line") return;
             const [count, state] = (code[i][3] ?? "").split(" ");
             if (state === "collapsed") mf.dataset.collapsed = "1";
             counts.push(parseInt(count) || 0);
         });
         rows = rows.map(row => row[0] === "plot" && !safePlot(row[1]) ?["error", "\\Rightarrow\\:\\text{Grafen kunne ikke indlæses}"] : row);
         showOutput(rows, lines());
+        refold();
+        lines().forEach(reflow);
+        fillSections();
         lines().forEach(rember);
         undoStack.length = 0;
         redoStack.length = 0;
