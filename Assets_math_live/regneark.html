@@ -12,6 +12,8 @@
     #editor > math-field[data-mode=section]:not([data-depth]) { margin-top: 6px; }
     #editor > math-field[data-mode=section]::before { content: "\25BE  " counter(line); color: #fff; cursor: pointer; }
     #editor > math-field[data-mode=section][data-collapsed]::before { content: "\25B8  " counter(line); }
+    #editor > math-field:not([data-mode]):not(.out):has(+ .out)::before { content: "\25BE  " counter(line); cursor: pointer; }
+    #editor > math-field[data-hide-out]:not([data-mode]):not(.out):has(+ .out)::before { content: "\25B8  " counter(line); }
     #editor > .in-section { border-radius: 0; }
     #editor > .section-last { margin-bottom: 4px; }
     #editor > .folded { height: 0 !important; min-height: 0; padding-top: 0; padding-bottom: 0; margin: 0; border: 0; overflow: hidden; }
@@ -1315,6 +1317,8 @@
     document.addEventListener("cut", copyPicture, true);
 
     const headerOf = el => { while (el && (modeOf(el) !== "section" || el.classList.contains("folded"))) el = el.previousElementSibling; return el; };
+    const ownerOf = el => { while (isOut(el)) el = el.previousElementSibling; return el; };
+    const hasOutput = el => el.parentElement === editor && !isOut(el) && modeOf(el) === "math" && isOut(el.nextElementSibling);
     const sectionLength = header => { let n = 0; for (let el = header.nextElementSibling; el && (isOut(el) || depthOf(el) > depthOf(header)); el = el.nextElementSibling) if (!isOut(el)) n++; return n; };
 
     function refold() {
@@ -1331,8 +1335,9 @@
                 if (open.length !== stored) { if (open.length) el.dataset.depth = open.length; else delete el.dataset.depth; }
                 folded = open.some(s => s.header.dataset.collapsed);
             }
-            el.classList.toggle("folded", folded);
-            open.forEach(s => { mark(el, { x: s.x, y: "0", w: "2px", h: "100%" }); if (!folded) s.last = el; });
+            const hidden = folded || (isOut(el) && !!ownerOf(el).dataset.hideOut);
+            el.classList.toggle("folded", hidden);
+            open.forEach(s => { mark(el, { x: s.x, y: "0", w: "2px", h: "100%" }); if (!hidden) s.last = el; });
             if (header) {
                 const x = open.length * 10;
                 mark(el, { x, y: "0", w: "2px", h: "100%" });
@@ -1365,8 +1370,8 @@
         first = lines()[0];
     }
 
-    function toggleSection(header) {
-        if (header.dataset.collapsed) delete header.dataset.collapsed; else header.dataset.collapsed = "1";
+    function toggleSection(header, key = "collapsed") {
+        if (header.dataset[key]) delete header.dataset[key]; else header.dataset[key] = "1";
         refold();
         if (document.activeElement?.classList.contains("folded")) focusLine(header);
         reportDirty();
@@ -1374,10 +1379,11 @@
 
     editor.addEventListener("pointerdown", e => {
         const header = e.target;
-        if (modeOf(header) !== "section" || e.clientX >= header.getBoundingClientRect().left) return;
+        const section = modeOf(header) === "section";
+        if (!(section || hasOutput(header)) || e.clientX >= header.getBoundingClientRect().left) return;
         e.preventDefault();
         e.stopPropagation();
-        window.addEventListener("pointerup", () => sel || toggleSection(header), { once: true, capture: true });
+        window.addEventListener("pointerup", () => sel || toggleSection(header, section ? "collapsed" : "hideOut"), { once: true, capture: true });
     }, true);
 
     editor.addEventListener("focusin", e => { if (e.target.classList?.contains("folded")) focusLine(headerOf(e.target)); });
@@ -1586,7 +1592,7 @@
         document.getElementById("cover-title").textContent = title;
         document.getElementById("cover-date").textContent = new Date().toLocaleDateString("da-DK", { day: "numeric", month: "long", year: "numeric" });
         document.getElementById("cover-creator").textContent = creator;
-        editor.querySelectorAll(".folded").forEach(el => el.classList.remove("folded"));
+        editor.querySelectorAll(".folded").forEach(el => el.classList.toggle("folded", isOut(el) && !!ownerOf(el).dataset.hideOut));
         let depth = 0;
         for (const el of editor.children) {
             if (!isOut(el)) depth = depthOf(el);
@@ -1606,7 +1612,7 @@
     function getSheet(){
         return [...editor.children].map(el => {
             if (!isOut(el) && modeOf(el) === "section") return ["code", latexOf(el), "section", sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")];
-            if (!isOut(el)) return modeOf(el) === "math" ? ["code", strip(el.value)] : ["code", rawOf(el), modeOf(el), ...(el.dataset.wrap ? [el.style.fontSize, "wrap"] : el.style.fontSize ? [el.style.fontSize] : [])];
+            if (!isOut(el)) return modeOf(el) === "math" ? ["code", strip(el.value), ...(el.dataset.hideOut ? ["math", "hidden"] : [])] : ["code", rawOf(el), modeOf(el), ...(el.dataset.wrap ? [el.style.fontSize, "wrap"] : el.style.fontSize ? [el.style.fontSize] : [])];
             const width = el.style.width ? [el.style.width] : [];
             if (el.classList.contains("plot")) return ["plot", JSON.stringify(el.data), ...(width.length ? ["", ...width] : [])];
             const print = el.querySelector(".print-version")?.src;
@@ -1625,11 +1631,12 @@
         delete first.textLatex;
         delete first.textSize;
         delete first.dataset.collapsed;
-        first.style.fontSize = code[0]?.[2] === "section" ? "" : code[0]?.[3] ?? "";
+        delete first.dataset.hideOut;
+        first.style.fontSize = ["section", "math"].includes(code[0]?.[2]) ? "" : code[0]?.[3] ?? "";
         setLine(first, code[0]?.[1] ?? "");
         let last = first;
         for (const [, raw, mode, size, wrap] of code.slice(1)) {
-            last = newLine(last, raw, mode, mode === "section" ? "" : size);
+            last = newLine(last, raw, mode, ["section", "math"].includes(mode) ? "" : size);
             if (wrap) last.dataset.wrap = "1";
         }
         const all = lines();
@@ -1638,6 +1645,7 @@
             while (counts.length && counts.at(-1) <= 0) counts.pop();
             if (counts.length) mf.dataset.depth = counts.length; else delete mf.dataset.depth;
             counts.forEach((c, j) => counts[j] = c - 1);
+            if (code[i]?.[3] === "hidden") mf.dataset.hideOut = "1";
             if (code[i]?.[2] !== "section") return;
             const [count, state] = (code[i][3] ?? "").split(" ");
             if (state === "collapsed") mf.dataset.collapsed = "1";

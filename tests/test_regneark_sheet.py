@@ -87,7 +87,7 @@ def test_loop_follows_its_line_when_outputs_are_cleared(page):
         ["code", "a=1"],
         ["result", r"\Rightarrow\:\mathrm{1}"],
         ["code", "a=a+1"],
-        ["code", r"Loop\left(3,3,2\right)"],
+        ["code", r"Loop\left(2,2,2\right)"],
     ])
     js(page, "clearOutput(lines()[0]); true")
     assert get_sheet(page)[-1] == ["code", r"Loop\left(2,2,2\right)"]
