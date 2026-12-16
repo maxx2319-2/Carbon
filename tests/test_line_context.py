@@ -23,6 +23,8 @@ import interpreter
     ("g(x,y)=x*y",    "math",    ("function", ["x", "y"])),
     ("f(x)=",         "math",    ("other", None)),
     ("hej med dig",   "text",    ("none", None)),
+    ("1+1,",          "math",    ("other", None)),
+    ("8.4((mg)/(100ml)),", "formula", ("other", None)),
     ("",              "math",    ("none", None)),
     ("   ",           "formula", ("none", None)),
     ("x^2+ +",        "math",    ("other", None)),
