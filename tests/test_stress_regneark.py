@@ -108,7 +108,6 @@ def test_1000_result_rows_render_quickly(view):
     assert ms < 3000
 
 
-@pytest.mark.xfail(reason="P-03: every keystroke re-renders and recolours the whole line", strict=True)
 def test_typing_on_a_1000_term_line_stays_responsive(view):
     result = json.loads(js(view, TYPE.format(setup='setSheet([["code", "1+".repeat(1000) + "1"]]);', keys=5), 120000))
     assert result["ms"] < 100

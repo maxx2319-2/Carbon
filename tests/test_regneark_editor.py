@@ -15,7 +15,7 @@ from path import resource_path
 
 app = QApplication.instance() or QApplication([])
 CMD = Qt.ControlModifier
-LONG = "1+" * 150 + "1"
+LONG = "1" * 301
 
 
 def pump(ms=200):

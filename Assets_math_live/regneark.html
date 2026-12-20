@@ -314,14 +314,14 @@
         suggest.style.display = "none";
     }
     function variables() {
-        const names = lines().filter(l => modeOf(l) === "math").map(l => strip(l.value).match(/^([A-Za-zæøåÆØÅ]+)(?:\\:|\s)*=/)?.[1]);
+        const names = lines().filter(l => modeOf(l) === "math" && !isCont(l)).map(l => strip(l.value).match(/^([A-Za-zæøåÆØÅ]+)(?:\\:|\s)*=/)?.[1]);
         return [...new Set(names.filter(n => n && !FUNCTIONS.includes(n)))];
     } 
 
 
     function updateSuggest(mf) {
         const word = currentWord(mf).toLowerCase();
-        const func = strip(mf.value).match(/^([A-Za-zæøåÆØÅ]+)\\left\(/)?.[1];
+        const func = strip(paragraphOf(mf)[0].value).match(/^([A-Za-zæøåÆØÅ]+)\\left\(/)?.[1];
         const args = ARGS[func] ?? [];
         const opened = strip(mf.getValue(mf.position - 1, mf.position, "latex")) === BOX;
         matches = word ? [...new Set([...args, ...FUNCTIONS,...MATH, ...SYMBOLS.keys(), ...variables()])].filter(f => f.toLowerCase().startsWith(word) && (f.toLowerCase() !== word || SYMBOLS.has(f))).filter((f, i, all) => !SYMBOLS.has(f) || all.findIndex(g => SYMBOLS.get(g) === SYMBOLS.get(f)) === i)
@@ -359,7 +359,7 @@
 
     function accept() {
         const mf = suggestFor, word = currentWord(mf), name = matches[active], p = mf.position;
-        const inHelp = strip(mf.value).startsWith("Help");
+        const inHelp = strip(paragraphOf(mf)[0].value).startsWith("Help");
         hideSuggest();
         mf.selection = { ranges: [[p - word.length, p]] };
         mf.executeCommand(["insert", SYMBOLS.get(name) ?? ((FUNCTIONS.includes(name) && !inHelp) || MATH.includes(name) ? `${name}\\left(#?\\right)` : name), { selectionMode: "placeholder" }]);
@@ -475,7 +475,7 @@
         if (!mf) return;
         mf.focus();
         mf._mathfield.keyboardDelegate.focus();
-        mf.position = where === "end" ? mf.lastOffset : 0;
+        mf.position = where === "end" ? trail(mf) : lead(mf);
     }
 
     let sel = null, drag = null;
@@ -555,7 +555,7 @@
     function selectedParts() {
         const [a, b] = ordered(), all = lines(), parts = [];
         for (const mf of all.slice(all.indexOf(a.mf), all.indexOf(b.mf) + 1)) {
-            const raw = clean(mf, mf.getValue(mf === a.mf ? a.offset : 0, mf === b.mf ? b.offset : mf.lastOffset, "latex"));
+            const raw = slice(mf, mf === a.mf ? a.offset : 0, mf === b.mf ? b.offset : mf.lastOffset);
             if (mf !== a.mf && isCont(mf)) parts.at(-1)[1] = joinLatex(parts.at(-1)[1], raw); else parts.push([mf, raw]);
         }
         return parts;
@@ -572,7 +572,7 @@
 
     function deleteSel() {
         const [a, b] = ordered(), all = lines();
-        const raw = joinLatex(clean(a.mf, a.mf.getValue(0, a.offset, "latex")), clean(b.mf, b.mf.getValue(b.offset, b.mf.lastOffset, "latex")));
+        const raw = joinLatex(slice(a.mf, 0, a.offset), slice(b.mf, b.offset, b.mf.lastOffset));
         clearSel();
         for (const mf of all.slice(all.indexOf(a.mf), all.indexOf(b.mf) + 1)) {
             clearOutput(mf);
@@ -612,8 +612,7 @@
         clearOutput(mf);
         if (rows.length === 1 && plain(rows[0])) { mf.insert(rows[0][0]); record(); return; }
         const depth = depthOf(mf) + (mode === "section" ? 1 : 0);
-        const before = clean(mf, mf.getValue(0, mf.position, "latex"));
-        const after = clean(mf, mf.getValue(mf.position, mf.lastOffset, "latex"));
+        const before = slice(mf, 0, mf.position), after = slice(mf, mf.position, mf.lastOffset);
         if (after && !plain(rows.at(-1))) rows.push([""]);
         if (plain(rows[0])) setLine(mf, joinLatex(before, rows.shift()[0]));
         else if (!before) { const [raw, m, size] = rows.shift(); applyMode(mf, m); mf.style.fontSize = size; setLine(mf, raw); }
@@ -667,6 +666,7 @@
         mf.menuItems = [];
         mf.keybindings = mf.keybindings.map(k => k.key === "shift+[Backspace]" ? { ...k, command: "deleteBackward" } : k);
         mf.addEventListener("keydown", onKey, true);
+        mf.addEventListener("selection-change", () => { const k = Math.min(Math.max(mf.position, lead(mf)), trail(mf)); if (mf.selectionIsCollapsed && k !== mf.position) mf.position = k; });
         mf.addEventListener("selection-change", () => { followCaret(mf); sendStyle(mf); sendContext(mf); });
         mf.addEventListener("selection-change", () => spellSchedule(mf));
         mf.addEventListener("focusout", () => spellSchedule(mf));
@@ -705,25 +705,51 @@
         applyMode(mf, mode);
         mf.style.fontSize = size;
         setLine(mf, raw);
-        mf.addEventListener("input", e => { const old = current?.raws[lines().indexOf(mf)]; if (!e.isTrusted && e.inputType?.startsWith("insert") && modeOf(mf) === "math" && old !== undefined && tooWide(mf)) { refuse(mf, old); return; } const text = isText(mf); clearOutput(mf); if (!text) makeSqrt(mf); recolour(mf); rember(mf); if (modeOf(mf) === "math") updateSuggest(mf); record(); spellSchedule(mf); if (wraps(mf)) setTimeout(() => { if (reflow(mf)) { current = null; record(); } }); });
+        mf.addEventListener("input", e => { const old = current?.raws[lines().indexOf(mf)]; if (!e.isTrusted && e.inputType?.startsWith("insert") && ["math", "formula"].includes(modeOf(mf)) && old !== undefined && tooWide(mf) && cut(mf) === null) { refuse(mf, old); return; } const text = isText(mf); paragraphOf(mf).forEach(clearOutput); if (!text) makeSqrt(mf); recolour(mf); rember(mf); if (modeOf(mf) === "math") updateSuggest(mf); record(); spellSchedule(mf); if (wraps(mf)) setTimeout(() => { if (reflow(mf)) { current = null; record(); } }); });
         mf.addEventListener("blur",hideSuggest);
         return mf;
     }
 
-    const wraps = mf => ["text", "formula", "section"].includes(modeOf(mf));
+    const wraps = mf => ["math", "text", "formula", "section"].includes(modeOf(mf));
     const isCont = mf => !!mf?.dataset.wrap && wraps(mf) && [mf, prevLine(mf)].every(l => l && modeOf(l) === modeOf(mf));
     const isGap = atom => atom.mode === "text" && (atom.value === " " || atom.type === "spacing");
     const base = mf => mf.shadowRoot.querySelector(".ML__base").getBoundingClientRect();
-    const joinLatex = (a, b) => /\\[a-zA-Z]+$/.test(a) && /^[a-zA-Z]/.test(b) ? a + " " + b : a + b;
-    const isBreak = (mf, atom) => isGap(atom) || modeOf(mf) === "formula" && ["mbin", "mrel", "mpunct"].includes(atom.type);
+    const joinLatex = (a, b) => { while (a.endsWith("\\right.") && b.startsWith("\\left.")) { a = a.slice(0, -7); b = b.slice(6); } return /\\[a-zA-Z]+$/.test(a) && /^[a-zA-Z]/.test(b) ? a + " " + b : a + b; };
+    const isBreak = (mf, atom) => isGap(atom) || ["formula", "math"].includes(modeOf(mf)) && ["mbin", "mrel", "mpunct"].includes(atom.type);
     const tooWide = mf => { mf._mathfield.dirty = true; drawLine(mf); const box = base(mf); return box.right > box.left + room(mf) + 0.5; };
     const roots = mf => { const model = mf._mathfield.model, r = []; for (let i = 1; i <= mf.lastOffset; i++) if (model.at(i).parent === model.root) r.push(i); return r; };
+    const opens = atom => { const groups = []; for (let a = atom; a.parent && a.parent.type !== "root"; a = a.parent) { if (a.parent.type !== "leftright" || a.parentBranch !== "body") return null; groups.unshift(a.parent); } return groups; };
+
+    function lead(mf) {
+        const model = mf._mathfield.model;
+        let branch = model.root.body, k = 0;
+        while (branch[1]?.type === "leftright" && branch[1].leftDelim === ".") { k = model.offsetOf(branch[1].body[0]); branch = branch[1].body; }
+        return k;
+    }
+
+    function trail(mf) {
+        const model = mf._mathfield.model;
+        let branch = model.root.body, k = mf.lastOffset;
+        while (branch.at(-1)?.type === "leftright" && branch.at(-1).rightDelim === ".") { k = model.offsetOf(branch.at(-1)) - 1; branch = branch.at(-1).body; }
+        return k;
+    }
+
+    function slice(mf, a, b) {
+        const model = mf._mathfield.model, from = opens(model.at(a)) ?? [], to = opens(model.at(b)) ?? [];
+        const v = (x, y) => x < y ? clean(mf, mf.getValue(x, y, "latex")) : "", start = g => model.offsetOf(g.body[0]);
+        let c = 0, out = "";
+        while (c < from.length && from[c] === to[c]) c++;
+        for (let i = from.length - 1; i >= c; i--) out = joinLatex(out, v(i === from.length - 1 ? a : model.offsetOf(from[i + 1]), model.offsetOf(from[i]) - 1) + "\\right" + from[i].matchingRightDelim());
+        out = joinLatex(out, v(from.length > c ? model.offsetOf(from[c]) : a, to.length > c ? start(to[c]) - 1 : b));
+        for (let i = c; i < to.length; i++) out = joinLatex(out + "\\left" + to[i].leftDelim, v(start(to[i]), i + 1 < to.length ? start(to[i + 1]) - 1 : b));
+        return "\\left.".repeat(from.length) + out + "\\right.".repeat(to.length);
+    }
 
     function joinFits(mf, raw) {
         const old = latexOf(mf), position = mf.position;
-        if (modeOf(mf) !== "math" || raw === old) return true;
+        if (!["math", "formula"].includes(modeOf(mf)) || raw === old) return true;
         setLine(mf, raw);
-        const fits = !tooWide(mf);
+        const fits = !tooWide(mf) || cut(mf) !== null;
         setLine(mf, old, position);
         return fits;
     }
@@ -749,31 +775,41 @@
         return PAPER - sides(mf, "margin") - [mf, ...mf.shadowRoot.querySelectorAll("[part=container], [part=content]")].reduce((sum, el) => sum + sides(el, "padding"), 0);
     }
 
-    function cut(mf) {
-        const box = base(mf), limit = box.left + room(mf);
-        if (box.right <= limit + 0.5) return null;
-        const model = mf._mathfield.model, roots = [];
-        for (let i = 1; i <= mf.lastOffset; i++) if (model.at(i).parent === model.root) roots.push(i);
-        let lo = 0, hi = roots.length - 1;
-        while (lo < hi) {
-            const mid = (lo + hi + 1) >> 1;
-            if ((mf.getElementInfo(roots[mid])?.bounds?.right ?? 0) <= limit) lo = mid; else hi = mid - 1;
+    function cuts(mf) {
+        const box = base(mf), width = room(mf), ks = [];
+        if (box.right <= box.left + width + 0.5) return ks;
+        const model = mf._mathfield.model, rights = new Map(), spots = [];
+        const breaks = i => { const a = model.at(i), b = model.at(i + 1); return isBreak(mf, a) && !(b.parent === a.parent && isBreak(mf, b)); };
+        for (let i = 1; i < mf.lastOffset; i++) { const a = model.at(i); if (a.type !== "first" && model.at(i + 1) !== a.parent && opens(a)) spots.push(i); }
+        if (!isText(mf) && !spots.some(breaks)) return ks;
+        for (const el of mf.shadowRoot.querySelectorAll("[data-atom-id]")) rights.set(el.dataset.atomId, Math.max(rights.get(el.dataset.atomId) ?? -Infinity, el.getBoundingClientRect().right - 1));
+        const right = i => rights.get(model.at(i).id) ?? 0;
+        for (let lo = 0, start = box.left; lo < spots.length && box.right > start + width + 0.5; ) {
+            let a = lo, b = spots.length - 1;
+            while (a < b) {
+                const mid = (a + b + 1) >> 1;
+                if (right(spots[mid]) <= start + width) a = mid; else b = mid - 1;
+            }
+            let k = a;
+            while (k >= lo && !breaks(spots[k])) k--;
+            if (k < lo && !isText(mf)) break;
+            if (k < lo) k = a;
+            ks.push(spots[k]);
+            start = right(spots[k]);
+            lo = k + 1;
         }
-        if (lo === roots.length - 1) return null;
-        for (let j = lo; j >= 0; j--) if (isBreak(mf, model.at(roots[j])) && !isBreak(mf, model.at(roots[j + 1]))) return roots[j];
-        return roots[lo];
+        return ks;
     }
 
+    const cut = mf => cuts(mf)[0] ?? null;
+
     function pulls(line, next) {
-        if (line.lastOffset && !isBreak(line, line._mathfield.model.at(line.lastOffset))) return true;
+        const end = trail(line);
+        if (end && !isBreak(line, line._mathfield.model.at(end))) return true;
         drawLine(next);
         const model = next._mathfield.model;
-        let piece = 0;
-        for (let i = 1; i <= next.lastOffset; i++) {
-            if (model.at(i).parent !== model.root) continue;
-            if (piece && isBreak(next, model.at(piece)) && !isBreak(next, model.at(i))) break;
-            piece = i;
-        }
+        let piece = next.lastOffset;
+        for (let i = 1; i < next.lastOffset; i++) { const a = model.at(i), b = model.at(i + 1); if (a.type !== "first" && b !== a.parent && isBreak(next, a) && !(b.parent === a.parent && isBreak(next, b)) && opens(a)) { piece = i; break; } }
         return base(line).width + (next.getElementInfo(piece)?.bounds?.right ?? Infinity) - base(next).left <= room(line) + 0.5;
     }
 
@@ -786,26 +822,31 @@
             let next = nextLine(line);
             const cont = isCont(next);
             drawLine(line);
-            let k = cut(line), joined = false;
-            if (k === null && cont && pulls(line, next)) {
-                if (at.mf === next) at = { mf: line, pos: line.lastOffset + at.pos };
+            let ks = cuts(line), joined = false;
+            if (!ks.length && cont && pulls(line, next)) {
+                const back = at.mf === next ? next.lastOffset - at.pos : null;
                 setLine(line, joinLatex(latexOf(line), latexOf(next)));
+                if (back !== null) at = { mf: line, pos: line.lastOffset - back };
                 drawLine(line);
-                k = cut(line);
+                ks = cuts(line);
                 joined = true;
                 changed = true;
-                if (k === null) { seen ||= next === mf; next.remove(); continue; }
+                if (!ks.length) { seen ||= next === mf; if (next.dataset.hideOut) line.dataset.hideOut = "1"; next.remove(); continue; }
             }
-            if (k === null) { if (seen || !cont) break; line = next; continue; }
+            if (!ks.length) { if (seen || !cont) break; line = next; continue; }
             latexOf(line);
-            const head = line.getValue(0, k, "latex"), tail = line.getValue(k, line.lastOffset, "latex"), shift = line.lastOffset - k, move = at.mf === line && at.pos > k;
-            setLine(line, head);
-            if (cont && !joined && at.mf === next) at.pos += shift;
-            if (cont) setLine(next, joined ? tail : joinLatex(tail, latexOf(next)));
-            else { next = newLine(line, tail, modeOf(line), line.style.fontSize); next.dataset.wrap = "1"; next.style.paddingLeft = line.style.paddingLeft; if (line.dataset.depth) next.dataset.depth = line.dataset.depth; }
-            if (move) at = { mf: next, pos: at.pos - k };
+            const ends = [0, ...(cont ? ks.slice(0, 1) : ks), line.lastOffset], pieces = ends.slice(1).map((end, i) => slice(line, ends[i], end));
+            const j = at.mf === line ? ends.findLastIndex(end => end < at.pos) : 0, pos = j > 0 ? at.pos - ends[j] + (opens(line._mathfield.model.at(ends[j])) ?? []).length : 0, back = cont && !joined && at.mf === next ? next.lastOffset - at.pos : null;
+            const made = [line];
+            setLine(line, pieces[0]);
+            if (cont) { setLine(next, joined ? pieces[1] : joinLatex(pieces[1], latexOf(next))); made.push(next); }
+            else for (const piece of pieces.slice(1)) { const row = newLine(made.at(-1), piece, modeOf(line), line.style.fontSize); row.dataset.wrap = "1"; row.style.paddingLeft = line.style.paddingLeft; if (line.dataset.depth) row.dataset.depth = line.dataset.depth; made.push(row); }
+            if (!cont && line.dataset.hideOut) { made.at(-1).dataset.hideOut = "1"; delete line.dataset.hideOut; }
+            if (back !== null) at.pos = next.lastOffset - back;
+            if (j > 0) at = { mf: made[j], pos };
+            if (!cont) seen = false;
             changed = true;
-            line = next;
+            line = made[1];
         }
         if (changed && at.mf?.isConnected) { if (document.activeElement !== at.mf) focusLine(at.mf); at.mf.position = at.pos; }
         return changed;
@@ -910,7 +951,7 @@
         if (text && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") { stop(); format({fontShape: "it"}, "toggle"); return; }
         if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.startsWith("Arrow") && !isOut(mf)) {
             const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
-            const edge = e.key === "ArrowLeft" ? mf.position === 0 && prevLine(mf) : mf.position === mf.lastOffset && nextLine(mf);
+            const edge = e.key === "ArrowLeft" ? mf.position <= lead(mf) && prevLine(mf) : mf.position >= trail(mf) && nextLine(mf);
             if (sel || vertical || edge) {
                 stop();
                 if (!sel) startSel(mf);
@@ -933,8 +974,8 @@
             }
             if (!["Shift", "Meta", "Control", "Alt"].includes(e.key) && !((e.ctrlKey || e.metaKey) && ["c", "x"].includes(e.key.toLowerCase()))) clearSel();
         }
-        const atStart = mf.position === 0 && mf.selectionIsCollapsed;
-        const atEnd = mf.position === mf.lastOffset && mf.selectionIsCollapsed;
+        const atStart = mf.position <= lead(mf) && mf.selectionIsCollapsed;
+        const atEnd = mf.position >= trail(mf) && mf.selectionIsCollapsed;
         const up = prevField(mf), down = nextField(mf);
 
         if (suggestFor === mf) {
@@ -982,8 +1023,7 @@
             stop();
             clearOutput(mf);
             const style = text ? caretStyle(mf) : mf.textStyle;
-            const before = clean(mf, mf.getValue(0, mf.position, "latex"));
-            const after = clean(mf, mf.getValue(mf.position, mf.lastOffset, "latex"));
+            const before = slice(mf, 0, mf.position), after = slice(mf, mf.position, mf.lastOffset);
             setLine(mf, before);
             const line = newLine(mf, after, modeOf(mf), mf.style.fontSize);
             if (modeOf(mf) === "section") { line.dataset.title = "1"; if (mf.dataset.depth) line.dataset.depth = mf.dataset.depth; }
@@ -1054,7 +1094,7 @@
     function run() {
         if (!bridge) return;
         runLines = lines();
-        const text = runLines.map(el => isOut(el) || modeOf(el) !== "math" ? "" : strip(el.value));
+        const text = runLines.map(el => isOut(el) || modeOf(el) !== "math" || isCont(el) ? "" : paragraphOf(el).map(latexOf).reduce(joinLatex));
         running = true;
         bridge.run(++runId, JSON.stringify(text));
     }
@@ -1319,7 +1359,7 @@
     const hasOutput = el => el.parentElement === editor && !isOut(el) && modeOf(el) === "math" && isOut(el.nextElementSibling);
     const isTitleCont = el => !!el && modeOf(el) === "section" && !!(el.dataset.wrap || el.dataset.title) && prevLine(el)?.dataset.mode === "section";
     const titleOf = mf => { let head = mf; while (isTitleCont(head)) head = prevLine(head); const rows = [head]; for (let next = nextLine(head); isTitleCont(next); next = nextLine(next)) rows.push(next); return rows; };
-    const sectionLength = header => { let n = 0; for (let el = header.nextElementSibling; el && (isOut(el) || isTitleCont(el) || depthOf(el) > depthOf(header)); el = el.nextElementSibling) if (!isOut(el) && !(modeOf(el) === "section" && isCont(el))) n++; return n; };
+    const sectionLength = header => { let n = 0; for (let el = header.nextElementSibling; el && (isOut(el) || isTitleCont(el) || depthOf(el) > depthOf(header)); el = el.nextElementSibling) if (!isOut(el) && !(["section", "math"].includes(modeOf(el)) && isCont(el))) n++; return n; };
 
     function fillSections() {
         for (const head of lines().filter(el => modeOf(el) === "section" && !isTitleCont(el))) {
@@ -1411,7 +1451,7 @@
         lines().forEach(clearOutput)
         let k = 0, anchor = lines().at(-1), owner = anchor, n = 0;
         for (const [kind, latex, print, size] of rows) {
-            if (kind ==="code") {anchor = owner = all[k++]; n = 0; continue; }
+            if (kind ==="code") {anchor = owner = paragraphOf(all[k++]).at(-1); n = 0; continue; }
             if (!owner.isConnected) continue;
 
             let el;
@@ -1627,9 +1667,9 @@
 
 
     function getSheet(){
-        return [...editor.children].filter(el => !(modeOf(el) === "section" && isCont(el))).map(el => {
+        return [...editor.children].filter(el => !(["section", "math"].includes(modeOf(el)) && isCont(el))).map(el => {
             if (!isOut(el) && modeOf(el) === "section") return ["code", paragraphOf(el).map(latexOf).reduce(joinLatex), "section", ...(isTitleCont(el) ? ["0", "line"] : [sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")])];
-            if (!isOut(el)) return modeOf(el) === "math" ? ["code", strip(el.value), ...(el.dataset.hideOut ? ["math", "hidden"] : [])] : ["code", rawOf(el), modeOf(el), ...(el.dataset.wrap ? [el.style.fontSize, "wrap"] : el.style.fontSize ? [el.style.fontSize] : [])];
+            if (!isOut(el)) return modeOf(el) === "math" ? ["code", paragraphOf(el).map(latexOf).reduce(joinLatex), ...(paragraphOf(el).at(-1).dataset.hideOut ? ["math", "hidden"] : [])] : ["code", rawOf(el), modeOf(el), ...(el.dataset.wrap ? [el.style.fontSize, "wrap"] : el.style.fontSize ? [el.style.fontSize] : [])];
             const width = el.style.width ? [el.style.width] : [];
             if (el.classList.contains("plot")) return ["plot", JSON.stringify(el.data), ...(width.length ? ["", ...width] : [])];
             const print = el.querySelector(".print-version")?.src;
