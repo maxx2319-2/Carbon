@@ -253,6 +253,12 @@ def test_unit_convert(q, unit, value, units):
     assert result.current_units == units
 
 
+def test_unit_convert_parenthesized_fraction():
+    result = Quantity.unit_convert(Q(1, "kg/m^3"), "((mg)/(ml))")
+    assert result.value == pytest.approx(1)
+    assert result.current_units == {"mg": 1, "ml": -1}
+
+
 def test_unit_convert_incompatible_units():
     with pytest.raises(ValueError, match="kan ikke omregne m til s"):
         Quantity.unit_convert(Q(1, "m"), "s")

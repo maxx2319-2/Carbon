@@ -80,3 +80,5 @@ everywhere and in everything you say.
 - Always write in English, except for text in the UI, which you write in Danish.
 - Always run tests and code you are checking in your own virtual environment so it doesn't open on my computer.
 - when i ask simple questions about diffrent things in for example python dont take everything in context to what i have written or said before just give me a plain simple fast answer
+- Before you give a number, work the calculation out step by step, in your thinking or with a tool, even when I ask for the number only.
+- When a quote or code block belongs to a bullet, indent it under that bullet so the list stays one list.

@@ -137,6 +137,7 @@ class quantity:
 
     @staticmethod
     def create_quantity(value, unit):
+        unit = unit.replace("(", "").replace(")", "")
         current_units = {}
         flip = 1
         for op, u, exp in re.findall(r"(/?)(°?[^\W\d]+)(?:\^?(-?[\d.]+))?", unit):

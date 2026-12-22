@@ -35,7 +35,7 @@ Create a todo list first, then follow these steps in order.
 
 ### 2. Run the existing tests
 
-Run the tests that cover the target once, headless in the venv, with `-q -rxX`. Run every failure a second time to separate flaky tests from real failures. Sort each failure into one of three groups: the test is out of date (the code changed on purpose), real problem, or flaky. Note: the `SIGALRM` guard in `tests/conftest.py` does not work on Windows, so put a subprocess time limit around anything that might hang.
+Run the tests that cover the target once, headless in the venv, with `-q -rxX`. Then run only the tests that failed a second time (add `--lf`), not the whole set, to separate flaky tests from real failures. Sort each failure into one of three groups: the test is out of date (the code changed on purpose), real problem, or flaky. Note: the `SIGALRM` guard in `tests/conftest.py` does not work on Windows, so put a subprocess time limit around anything that might hang.
 
 ### 3. Review in parallel
 
