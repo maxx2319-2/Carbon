@@ -56,9 +56,9 @@ def line_context(calc, mode):
             return ("function", [p.strip() for p in function[1].split(",")]) if right else ("other", None)
     try:
         expr = ev.prep_sympy(calc, units=True)
+        letters = sorted(str(s) for s in expr.free_symbols - set(DIMENSION_SYMBOLS.values()))
     except Exception:
         return "other", None
-    letters = sorted(str(s) for s in expr.free_symbols - set(DIMENSION_SYMBOLS.values()))
     if "=" in calc:
         return "equation", letters
     return ("expression" if letters else "number"), letters

@@ -43,3 +43,15 @@ def test_interval_units():
 def test_two_unknowns():
     out = run("Løs(x + y = 3)")
     assert [str(d) for d in out[0]] == ["{x: 3 - y}"]
+
+
+@pytest.mark.parametrize("name", ["ca", "ε1", "ελ", "x1"])
+def test_variabel_with_a_subscript_stays_one_name(name):
+    out = run(f"Løs(4 = {name}*2, Variabel = {name})")
+    assert [{str(k): v for k, v in s.items()} for s in out[0]] == [{name: 2}]
+
+
+def test_variabel_with_a_subscript_and_units():
+    out = run("Løs(515[nm] = ελ*1[cm]*1*10^-4[(mol/L)], Variabel = ελ)")
+    [value] = out[0][0].values()
+    assert value == quantity.create_quantity(0.515, "L/mol")

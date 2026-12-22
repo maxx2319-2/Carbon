@@ -15,7 +15,7 @@ from path import resource_path
 
 app = QApplication.instance() or QApplication([])
 CMD = Qt.ControlModifier
-LONG = "1+" * 150 + "1"
+LONG = "1" * 301
 
 
 def pump(ms=200):
@@ -130,6 +130,10 @@ def test_click_while_scrolled_does_not_jump(view):
     pump()
     top, bottom = json.loads(js(view, "JSON.stringify((r => [r.top, r.bottom])(lines()[0].getBoundingClientRect()))"))
     QTest.mouseClick(view.focusProxy(), Qt.LeftButton, Qt.NoModifier, QPoint(300, int((top + bottom) / 2)))
+    for _ in range(20):
+        pump(100)
+        if js(view, "document.activeElement === lines()[0]"):
+            break
     pump()
     assert js(view, "document.activeElement === lines()[0]")
     assert js(view, "editor.scrollLeft") == 1000

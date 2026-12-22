@@ -67,6 +67,9 @@ class FakeWindow:
     def tab_name(self, index):
         return "Ny Fil"
 
+    def tab_for_path(self, path):
+        return -1
+
     def new_interpreter_tab(self):
         self.new_tabs += 1
         return self.interpreter_view
@@ -112,12 +115,22 @@ def test_open_sends_rows_to_set_sheet(tmp_path, monkeypatch):
     window = FakeWindow(page)
     gui.MainWindow.open_regneark(window)
     assert window.opened
-    assert window.new_tabs == 1
+    assert window.new_tabs == 0
     assert window.tab_names == ["ark"]
     assert len(page.calls) == 1
     call = page.calls[0]
     assert call.startswith("setSheet(") and call.endswith(")")
     assert json.loads(call[len("setSheet("):-1]) == ROWS
+
+
+def test_open_uses_new_tab_when_current_has_changes(tmp_path, monkeypatch):
+    path = tmp_path / "ark.crbn"
+    path.write_text(json.dumps({"rows": ROWS}), encoding="utf-8")
+    fake_dialog(monkeypatch, path)
+    window = FakeWindow(FakePage())
+    window.interpreter_view.setProperty("dirty", True)
+    gui.MainWindow.open_regneark(window)
+    assert window.new_tabs == 1
 
 
 def test_save_then_open_round_trips(tmp_path, monkeypatch):

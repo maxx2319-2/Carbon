@@ -113,6 +113,7 @@ from PySide6.QtGui import (
     QShortcut,
     QKeySequence,
     QIntValidator,
+    QRegularExpressionValidator,
     QImage,
     QPageLayout,
     QPageSize,
@@ -942,6 +943,8 @@ def calculus_call(s, i, kind):
 
     body, end = calculus_operand(s, i)
     if kind == "sum":
+        if not scripts:
+            return f"Sum({Latex_to_calc(body)})", end
         k, a = scripts["_"].split("=", 1)
         return f"summation({Latex_to_calc(body)}, ({k}, {a}, {scripts['^']}))", end
     x, a = scripts["_"].split("->", 1)
@@ -4466,6 +4469,7 @@ class MainWindow(QMainWindow):
                 ("Integral_ab.svg", r"\int_{#?}^{#?}#?\,\differentialD #?"),
                 ("Ddx.svg", r"\frac{\differentialD}{\differentialD #?}\left(#?\right)"),
                 ("Lim.svg", r"\lim_{#?\to#?}\left(#?\right)"),
+                ("∑", r"\sum\left(#?\right)"),
                 ("Sum.svg", r"\sum_{#?=#?}^{#?}\left(#?\right)"),
             ], insert)),
             ("Græsk", symbol_grid([(char, "\\" + name) for name, char in GREEK.items()], insert)),
@@ -4549,13 +4553,13 @@ class MainWindow(QMainWindow):
             if dialog.exec():
                 js(f"format({json.dumps({prop: dialog.selectedColor().name()})})")
 
-        def tool(text, tip, style=""):
+        def tool(text, tip, style="", layout=tools):
             btn = QToolButton()
             btn.setText(text)
             btn.setToolTip(tip)
             btn.setFocusPolicy(Qt.NoFocus)
             btn.setStyleSheet(tool_style + f"QToolButton {{ {style} }}")
-            tools.addWidget(btn)
+            layout.addWidget(btn)
             return btn
 
         def color_menu(btn, prop, title):
@@ -4605,6 +4609,31 @@ class MainWindow(QMainWindow):
         insert_btn.setStyleSheet(tool_style)
         bar_layout.addWidget(insert_btn)
         bar_layout.addStretch()
+
+        zoom_tools = QWidget()
+        zoom = QHBoxLayout(zoom_tools)
+        zoom.setContentsMargins(12, 0, 0, 0)
+        zoom.setSpacing(2)
+        self.zoom_box = QLineEdit("100%")
+        self.zoom_box.setAlignment(Qt.AlignCenter)
+        self.zoom_box.setFixedWidth(44)
+        self.zoom_box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.zoom_box.setValidator(QRegularExpressionValidator(r"\d{1,3}%?", self.zoom_box))
+        self.zoom_box.setStyleSheet(f"QLineEdit {{ color: {BUTTON}; background: transparent; border: 1px solid {BUTTON}; border-radius: 3px; }}")
+
+        def set_zoom(percent):
+            self.interpreter_view.setZoomFactor(min(max(percent, 25), 500) / 100)
+            self.show_zoom()
+
+        def type_zoom():
+            set_zoom(int(self.zoom_box.text().rstrip("%")))
+            self.focus_interpreter()
+
+        self.zoom_box.returnPressed.connect(type_zoom)
+        tool("−", "Zoom ud", layout=zoom).clicked.connect(lambda: set_zoom(round(self.interpreter_view.zoomFactor() * 100) - 10))
+        zoom.addWidget(self.zoom_box)
+        tool("+", "Zoom ind", layout=zoom).clicked.connect(lambda: set_zoom(round(self.interpreter_view.zoomFactor() * 100) + 10))
+        bar_layout.insertWidget(bar_layout.indexOf(insert_btn), zoom_tools)
 
         file_btn = QToolButton()
         file_menu = ShortcutMenu(file_btn)
@@ -4706,6 +4735,7 @@ class MainWindow(QMainWindow):
         bridge.historyChanged.connect(lambda u, r: self.update_history_buttons(u, r) if view is self.interpreter_view else None)
         bridge.definitionsChanged.connect(lambda defs: self.show_definitions(view, defs))
         bridge.wordAdded.connect(lambda word: self.update_spell_word(word, True))
+        view.page().zoomFactorChanged.connect(lambda z: self.show_zoom() if view is self.interpreter_view else None)
         channel.registerObject("bridge", bridge)
         view.page().setWebChannel(channel)
         view.loadFinished.connect(lambda ok: self.interpreter_loaded(view))
@@ -4864,6 +4894,7 @@ class MainWindow(QMainWindow):
 
     def show_interpreter_tab(self, index):
         self.interpreter_stack.setCurrentIndex(index)
+        self.show_zoom()
         self.focus_interpreter()
         self.definition_list.set_definitions(getattr(self.interpreter_view, "definitions", "[]"))
         if getattr(self.interpreter_view, "loaded", False):
@@ -4897,6 +4928,9 @@ class MainWindow(QMainWindow):
             QSvgRenderer(svg.replace('d="M3 22h18"', f'd="M3 22h18" stroke="{c}"').encode()).render(painter)
             painter.end()
             btn.setIcon(QIcon(pix))
+
+    def show_zoom(self):
+        self.zoom_box.setText(f"{round(self.interpreter_view.zoomFactor() * 100)}%")
 
     def switch_tab(self, step):
         self.interpreter_tabs.setCurrentIndex((self.interpreter_tabs.currentIndex() + step) % self.interpreter_tabs.count())
