@@ -1102,6 +1102,28 @@
     const PLOT_COLORS = ["#00d9ff", "#ff6ec7", "#ffd166", "#06ffa5", "#c77dff", "#ff9e6d"];
     const tidy = (v,digits) => +v.toPrecision(digits) || 0;
 
+    function clearAllOutput() {
+        if (running) { running = false; runId++; bridge.cancel(); }
+        lines().forEach(clearOutput);
+        reportDirty();
+        }
+
+    function clearSheet() {
+        if (running) { running = false; runId++; bridge.cancel(); }
+        hideSuggest();
+        clearSel();
+        for (const el of [...editor.children]) if (el !== first) el.remove();
+        applyMode(first, "math");
+        delete first.dataset.collapsed;
+        delete first.dataset.hideOut;
+        delete first.dataset.depth;
+        first.style.fontSize = "";
+        setLine(first, "");
+        fillSections();
+        focusLine(first);
+        record();
+    }
+
     function niceStep(range) {
         const raw = range / 8;
         const p = 10**Math.floor(Math.log10(raw));

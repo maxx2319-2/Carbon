@@ -4432,6 +4432,14 @@ class MainWindow(QMainWindow):
         file_btn.setStyleSheet(tool_style)
 
         bar_layout.insertWidget(bar_layout.indexOf(insert_btn) + 1, file_btn)
+        run_btn = tool("Kør", "Kør (Ctrl+Enter)", layout=bar_layout)
+        run_btn.clicked.connect(lambda: (js("run()"), self.interpreter_view.setFocus()))
+        clear_out_btn = tool("Ryd output", "Ryd output", layout=bar_layout)
+        clear_out_btn.clicked.connect(lambda: (js("clearAllOutput()"), self.interpreter_view.setFocus()))
+        clear_btn = tool("Ryd alt", "Ryd alt", layout=bar_layout)
+        clear_btn.clicked.connect(lambda: (js("clearSheet()"), self.interpreter_view.setFocus()))
+        for i, btn in enumerate((run_btn, clear_out_btn, clear_btn), 1):
+            bar_layout.insertWidget(bar_layout.indexOf(file_btn) + i, btn)
 
         self.interpreter_tabs = QTabBar()
         self.interpreter_tabs.setExpanding(False)
