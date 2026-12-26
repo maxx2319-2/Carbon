@@ -267,6 +267,7 @@ class ShortcutMenu(QMenu):
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(BUTTON))
         for action in self.actions():
             option = QStyleOptionMenuItem()
             self.initStyleOption(option, action)
@@ -987,7 +988,8 @@ def Latex_to_calc(s: str) -> str:
     s = s.replace(r"\#", "#")
     
     s = re.sub(r"\\(ln|log|exp)(?![A-Za-z])", r"\1", s)
-    s = re.sub(r"\^\{\\prime\}", "'", s)
+    s = s.replace(r"\doubleprime", r"\prime\prime")
+    s = re.sub(r"\^\{((?:\\prime\s*)+)\}", lambda m: "'" * m[1].count(r"\prime"), s)
     s = re.sub(r"\\[,;:! ]", " ", s)
     s = re.sub(r"\\mu\s*", "µ", s)
     s = re.sub(r"\\(" + "|".join(GREEK) + r")(?![A-Za-z])", lambda m: GREEK[m.group(1)], s)

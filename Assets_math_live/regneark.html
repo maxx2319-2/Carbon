@@ -181,7 +181,7 @@
     const FUNCTIONS = ["Help", "Afstem","PHBeregning","POHBeregning","EnhedKonvertering","Loop","Analyse",
                     "BjerrumDiagram","UdbytteProcent","VolumenProcent","MasseProcent",
                     "DNATilPeptid","RNATilPeptid","MutationsAnalyse","MængdeBeregning","Puffer","pHTilKoncentration",
-                    "Løs","Plot","NumeriskLøs","SystemLøs","Simplificer","Regression",
+                    "Løs","Plot","NumeriskLøs","SystemLøs","DLøs","Simplificer","Regression",
                     "LinReg","PropReg","ExpReg","KvadReg","LogistReg","HarmReg","EmpiriskAnalyse",
                 ];
     const ARGS = {
@@ -192,12 +192,13 @@
         NumeriskLøs: ["Variabel = ","StartGæt = "],
         Løs: ["Interval = (start, slut)", "Variabel ="],
         SystemLøs : ["Variabler = ", "StartGæt = ", "Interval = (start, slut)"],
+        DLøs : ["Funktioner = "],
         MængdeBeregning : ["m =","M =","n =","V =","p =","c ="]
 
     };
     const GROUPS = {
         control: ["Help", "Loop"],
-        solve: ["Løs","NumeriskLøs","SystemLøs","Simplificer","Plot"],
+        solve: ["Løs","NumeriskLøs","SystemLøs","DLøs","Simplificer","Plot"],
         regression: ["Regression", "LinReg", "PropReg", "ExpReg", "KvadReg", "LogistReg", "HarmReg"],
         chem: ["Afstem", "PHBeregning", "POHBeregning", "Analyse", "BjerrumDiagram", "Puffer", "pHTilKoncentration", "MængdeBeregning", "UdbytteProcent", "VolumenProcent", "MasseProcent", "EnhedKonvertering","EmpiriskAnalyse"],
         bio: ["DNATilPeptid", "RNATilPeptid", "MutationsAnalyse"],

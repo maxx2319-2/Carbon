@@ -236,6 +236,7 @@ class EV:
             "Plot",
             "NumeriskLøs",
             "SystemLøs",
+            "DLøs",
             "Simplificer",
             "Regression",
             "LinReg",
@@ -271,6 +272,7 @@ class EV:
             "Plot" : "Plot(funktion 1,funktion 2,...,Interval = (x start , x slut) )",
             "NumeriskLøs" : "NumeriskLøs(funktion, variabel, evt gæt)",
             "SystemLøs" : "SystemLøs(ligning 1,ligning 2,ligning... , Variabler = (x, y, ...), evt StartGæt = (1, 1, ...), evt Interval = (start, slut))",
+            "DLøs" : "DLøs(ligning 1, ligning 2, ..., Funktioner = (y, z, ...))",
             "Simplificer" : "Simplificer(x)",
             "Regression" : "Regression(funktion af x, {x værdier}, {y værdier})",
             "LinReg" : "LinReg({x værdier}, {y værdier})",
@@ -305,7 +307,8 @@ class EV:
             "Plot": "Plot(funktion 1, funktion 2, ..., Interval = (x start, x slut))\nTegner en eller flere funktioner. Interval er valgfrit.\nEks: Plot(x^2, Sin(x), Interval=(-5,5)) ",
             "NumeriskLøs": "NumeriskLøs(funktion, Variabel = x, StartGæt = 1)\nLøser en ligning numerisk ud fra et startgæt. StartGæt er valgfrit.\nEks: NumeriskLøs(Cos(x) = x, Variabel = x, StartGæt = 10) ",
             "SystemLøs": "SystemLøs(ligning 1, ligning 2, ..., Variabler = (x, y, ...), StartGæt = (1, 1, ...), Interval = (start, slut))\nLøser et ligningssystem med flere ubekendte. StartGæt er valgfrit og bruges, når systemet skal løses numerisk. Interval er valgfrit og finder alle løsninger, hvor den første variabel ligger i intervallet.\nEks: SystemLøs(x + y = 10, x - y = 2, Variabler = (x, y)) ",
-            "Simplificer": "Simplificer(udtryk)\nUdregner et udtryk med kvadratrødder, brøker osv. til et decimaltal.\nEks: Simplificer(sqrt(12) + sqrt(27)) ",
+            "DLøs": "DLøs(ligning 1, ligning 2, ..., Funktioner = (y, z, ...))\nLøser en eller flere differentialligninger. Funktioner angiver hvilke funktioner der skal findes. Afledte kan skrives som y', dy/dx eller Diff(y, x).\nEks: DLøs(y' = 2y, Funktioner = (y)) ",
+            "Simplificer":"Simplificer(udtryk)\nUdregner et udtryk med kvadratrødder, brøker osv. til et decimaltal.\nEks: Simplificer(sqrt(12) + sqrt(27)) ",
             "Regression": "Regression(funktion af x, {x1, x2, ...}, {y1, y2, ...})\nFinder de ukendte konstanter i funktionen, så den passer bedst til datapunkterne. Viser grafen med forskrift, R^2 og RMSE.\nEks: Regression(ax^2 + b, {0, 1, 2, 3}, {1, 2, 5, 10}) ",
             "LinReg": "LinReg({x1, x2, ...}, {y1, y2, ...})\nLineær regression. Finder a og b i f(x) = ax + b. Viser grafen med forskrift, R^2 og RMSE.\nEks: LinReg({1, 2, 3, 4}, {3, 5, 7, 9}) ",
             "PropReg": "PropReg({x1, x2, ...}, {y1, y2, ...})\nProportional regression. Finder a i f(x) = ax. Viser grafen med forskrift, R^2 og RMSE.\nEks: PropReg({1, 2, 3, 4}, {2, 4, 6, 8}) ",
@@ -509,6 +512,29 @@ class EV:
 
                             pc += 1
 
+                        case 'DLøs':
+                            spec = [a for a in args if a.partition("=")[0].strip() == "Funktioner"]
+                            eqs = [a for a in args if a not in spec]
+                            if len(spec) != 1 or not eqs:
+                                raise ValueError(self.error_text["DLøs"])
+                            names = [s.strip() for s in spec[0].partition("=")[2].strip().strip("({").strip(")}").split(",") if s.strip()]
+                            if not names:
+                                raise ValueError(self.error_text["DLøs"])
+                            n = "|".join(map(re.escape, names))
+                            found = re.search(rf"d(?:\^\d+)?\s*(?:{n})\)?\s*/\s*\(?d\s*([^\W\d])", " ".join(eqs))
+                            var = found[1] if found else "x"
+                            local = {**SYMPY_FUNCTIONS, **self.custom_exprs, **{s: sympy.Function(s) for s in names}}
+                            equations = []
+                            for e in eqs:
+                                lhs, _, rhs = self.prep_ode(e, names, var).partition("=")
+                                equations.append(sympy.Eq(safe_parse(lhs, local, shown=e), safe_parse(rhs or "0", local, shown=e)))
+                            unknowns = [sympy.Function(s)(sympy.Symbol(var)) for s in names]
+                            try:
+                                output[pc] = sympy.dsolve(equations[0] if len(equations) == 1 else equations, unknowns[0] if len(unknowns) == 1 else unknowns)
+                            except NotImplementedError:
+                                output[pc] = "Kunne ikke løse differentialligningen"
+                            pc += 1
+                   
                         case 'NumeriskLøs':
                             if len(args) < 2:
                                 raise ValueError(self.error_text["NumeriskLøs"])
@@ -1265,8 +1291,23 @@ class EV:
             return quantity.simplify_units(_Sympy_to_Quantity_Bridge(s))
         return s
 
-    
-    
+
+
+    def prep_ode(self, text, names, var):
+        n = "|".join(map(re.escape, names))
+        leibniz = lambda m: f" Diff({m['f']}, {var}, {m['o'] or 1})"
+        text = re.sub(rf"\(\(d(?:\^(?P<o>\d+))?\s*(?P<f>{n})\)/\(d\s*{var}(?:\^\d+)?\)\)", leibniz, text)
+        text = re.sub(rf"(?<![^\W\d])d(?:\^(?P<o>\d+))?\s*(?P<f>{n})\s*/\s*d\s*{var}(?:\^\d+)?(?!\w)", leibniz, text)
+        text = re.sub(rf"({n})(['´′]+)", lambda m: f" Diff({m[1]}, {var}, {len(m[2])})", text)
+        def word(m):
+            w = m[0]
+            if w in names:
+                return f"{w}({var})"
+            if w in SYMPY_FUNCTIONS or w in self.custom_exprs or w in SAFE_GLOBALS or not w.isalpha() or not any(c in names for c in w):
+                return w
+            return "*".join(f"{c}({var})" if c in names else c for c in w)
+        return re.sub(r"(?<![^\W\d])[^\W\d]\w*(?![\w(])", word, text)
+
     def prep_sympy(self, expr,units = False, skip = ()):
         shown = expr
         names = {}
