@@ -269,7 +269,7 @@ class EV:
             "Puffer" : "Puffer(Syre koncentration,Base koncentration, pKs)",
             "pHTilKoncentration" : "pHTilKoncentration(pH)",
             "Løs" : "Løs(ligning, evt Variabel = x, evt Interval = (start, slut))",
-            "Plot" : "Plot(funktion 1,funktion 2,...,Interval = (x start , x slut) )",
+            "Plot" : "Plot(funktion 1, funktion 2, ..., evt Variabel = x, evt Interval = (start, slut))",
             "NumeriskLøs" : "NumeriskLøs(funktion, variabel, evt gæt)",
             "SystemLøs" : "SystemLøs(ligning 1,ligning 2,ligning... , Variabler = (x, y, ...), evt StartGæt = (1, 1, ...), evt Interval = (start, slut))",
             "DLøs" : "DLøs(ligning 1, ligning 2, ..., Funktioner = (y, z, ...))",
@@ -304,7 +304,7 @@ class EV:
             "Puffer": "Puffer(syrekoncentration, basekoncentration, pKs)\nBeregner pH i en puffer med pufferligningen.\nEks: Puffer(0.10, 0.10, 4.76) ",
             "pHTilKoncentration": "pHTilKoncentration(pH)\nBeregner [H3O+] og [OH-] ud fra pH.\nEks: pHTilKoncentration(3.5) ",
             "Løs": "Løs(ligning, Variabel = x, Interval = (start, slut))\nLøser en ligning. Variabel er valgfri og bestemmer hvilken variabel der isoleres. Interval er valgfrit og finder alle løsninger i intervallet numerisk.\nEks: Løs(F = m·a, Variabel = m) ",
-            "Plot": "Plot(funktion 1, funktion 2, ..., Interval = (x start, x slut))\nTegner en eller flere funktioner. Interval er valgfrit.\nEks: Plot(x^2, Sin(x), Interval=(-5,5)) ",
+            "Plot": "Plot(funktion 1, funktion 2, ..., Variabel = x, Interval = (start, slut))\nTegner en eller flere funktioner. Variabel er valgfri og bestemmer hvilken variabel der er på førsteaksen (x hvis den udelades). Interval er valgfrit.\nEks: Plot(t^2, Sin(t), Variabel = t, Interval = (-5, 5)) ",
             "NumeriskLøs": "NumeriskLøs(funktion, Variabel = x, StartGæt = 1)\nLøser en ligning numerisk ud fra et startgæt. StartGæt er valgfrit.\nEks: NumeriskLøs(Cos(x) = x, Variabel = x, StartGæt = 10) ",
             "SystemLøs": "SystemLøs(ligning 1, ligning 2, ..., Variabler = (x, y, ...), StartGæt = (1, 1, ...), Interval = (start, slut))\nLøser et ligningssystem med flere ubekendte. StartGæt er valgfrit og bruges, når systemet skal løses numerisk. Interval er valgfrit og finder alle løsninger, hvor den første variabel ligger i intervallet.\nEks: SystemLøs(x + y = 10, x - y = 2, Variabler = (x, y)) ",
             "DLøs": "DLøs(ligning 1, ligning 2, ..., Funktioner = (y, z, ...))\nLøser en eller flere differentialligninger. Funktioner angiver hvilke funktioner der skal findes. Afledte kan skrives som y', dy/dx eller Diff(y, x).\nEks: DLøs(y' = 2y, Funktioner = (y)) ",
@@ -628,6 +628,7 @@ class EV:
                             pc += 1
 
                         case 'Plot':
+                            var = "x"
                             x_unit = None
                             start = None
                             end = None
@@ -654,24 +655,32 @@ class EV:
                                     end = quantity.si_convert(end_q).value / quantity.si_convert(x_unit).value
                                     if start >= end:
                                         raise ValueError(self.error_text["Plot"])
+                                elif part.partition("=")[0].strip() == "Variabel":
+                                    var = part.partition("=")[2].strip()
+                                    if not var:
+                                        raise ValueError(self.error_text["Plot"])
+                                
                                 else:
-                                    functions.append(part)
+                                    functions.append(re.sub(r"^\s*y\s*=", "", part))
+
 
                             for text in functions:
-                                for u in re.findall(r"(?<!\w)x\s*\[([^\]]*)\]", text):
-                                    q = quantity.create_quantity(1, u)
+                                for u in re.findall(rf"(?<!\w){re.escape(var)}\s*\[([^\]]*)\]", text):
+                                    q = quantity.create_quantity(1,u)
                                     if x_unit is None or not x_unit.current_units:
                                         x_unit = q
                                     elif q.dimension != x_unit.dimension:
-                                        raise ValueError("x har ikke samme enhed overalt")
-                            functions = [re.sub(r"(?<!\w)x\s*\[[^\]]*\]", "x", text) for text in functions]
+                                        raise ValueError(f"{var} har ikke samme enhed overalt")
+                            functions = [re.sub(rf"(?<!\w){re.escape(var)}\s*\[[^\]]*\]", var, text) for text in functions]
 
-                            x = sympy.Symbol("x")
+                            x = sympy.Symbol(var)
+
+                                        
                             probe_x = start + (end - start) * 0.37 if start is not None else 0.37
                             y_unit = None
                             plain = []
                             for text in functions:
-                                expr = self.prep_sympy(text, units = True, skip = ("x",))
+                                expr = self.prep_sympy(text, units = True, skip = (var,))
                                 if x_unit is not None:
                                     expr = expr.subs(x, x * _Quantity_to_Sympy_Bridge(x_unit))
                                 probe = self.from_sympy(expr.subs(x, probe_x))
@@ -687,9 +696,9 @@ class EV:
                             x_text = str(x_unit).partition(" ")[2] or None
                             y_text = str(y_unit).partition(" ")[2] or None
                             if start is not None:
-                                 output[pc] = utils.FunctionPlot(plain,start,end,x_text,y_text)
+                                 output[pc] = utils.FunctionPlot(plain,start,end,x_text,y_text,var)
                             else:
-                                output[pc] = utils.FunctionPlot(plain, x_unit = x_text, y_unit = y_text)
+                                output[pc] = utils.FunctionPlot(plain, x_unit = x_text, y_unit = y_text, var = var)
                             pc += 1
 
                         case 'Regression':

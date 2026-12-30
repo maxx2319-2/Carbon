@@ -188,7 +188,7 @@
         BjerrumDiagram: ["export"],
         EnhedKonvertering: ["SI"],
         Help: FUNCTIONS,
-        Plot: ["Interval = (xstart, xslut)"],
+        Plot: ["Interval = (xstart, xslut)", "Variabel = "],
         NumeriskLøs: ["Variabel = ","StartGæt = "],
         Løs: ["Interval = (start, slut)", "Variabel ="],
         SystemLøs : ["Variabler = ", "StartGæt = ", "Interval = (start, slut)"],
@@ -1142,7 +1142,7 @@
         coords.className = "coords";
         const xlabel = document.createElement("div");
         xlabel.className = "xlabel";
-        xlabel.textContent = data.xUnit ? `x [${data.xUnit}]` : "x";
+        xlabel.textContent = data.xUnit ? `${data.var ?? "x"} [${data.xUnit}]` : data.var ?? "x";
         const ylabel = document.createElement("div");
         ylabel.className = "ylabel";
         ylabel.textContent = data.yUnit ? `y [${data.yUnit}]` : "y";
@@ -1245,7 +1245,8 @@
                 draw();
             }
             const [x, y] = at(e);
-            coords.textContent = `x = ${tidy(x, 4)} ${data.xUnit ?? ""}   y = ${tidy(y, 4)} ${data.yUnit ?? ""}`;
+            coords.textContent = `${data.var ?? "x"} = ${tidy(x, 4)} ${data.xUnit ?? ""}   y = ${tidy(y, 4)} ${data.yUnit ?? ""}`;
+
         });
         canvas.addEventListener("pointerup", () => drag = null);
         canvas.addEventListener("pointerleave", () => coords.textContent = "");

@@ -164,17 +164,18 @@ def round_pH(x, inputs):
 
 
 class FunctionPlot:
-    def __init__(self,exprs, start =-10,end=10, x_unit = None, y_unit = None):
-        x = sympy.Symbol("x")
+    def __init__(self,exprs, start =-10,end=10, x_unit = None, y_unit = None, var = "x"):
+        x = sympy.Symbol(var)
         for expr in exprs:
             if expr.free_symbols - {x}:
-                raise ValueError("Funktionerne kan kun bruge x som variabel")
-            
-        self.functions = [{"js":sympy.jscode(expr),"label" : sympy.latex(expr)} for expr in exprs]
+                raise ValueError(f"Funktionerne kan kun bruge {var} som variabel")
+
+        self.functions = [{"js":sympy.jscode(expr.subs(x, sympy.Symbol("x"))),"label" : sympy.latex(expr)} for expr in exprs]
         self.start = start
         self.end = end
         self.x_unit = x_unit
         self.y_unit = y_unit
+        self.var = var
 
 
 

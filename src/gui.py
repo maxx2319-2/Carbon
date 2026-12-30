@@ -1226,7 +1226,7 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, utils.FunctionPlot):
-                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end, "xUnit": value.x_unit, "yUnit": value.y_unit})])
+                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end, "xUnit": value.x_unit, "yUnit": value.y_unit, "var": value.var})])
                         continue
 
                     if isinstance(value, Figure):
