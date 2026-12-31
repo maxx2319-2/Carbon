@@ -164,21 +164,35 @@ def round_pH(x, inputs):
 
 
 class FunctionPlot:
-    def __init__(self,exprs, start =-10,end=10, x_unit = None, y_unit = None):
-        x = sympy.Symbol("x")
+    def __init__(self,exprs, start =-10,end=10, x_unit = None, y_unit = None, var = "x"):
+        x = sympy.Symbol(var)
         for expr in exprs:
             if expr.free_symbols - {x}:
-                raise ValueError("Funktionerne kan kun bruge x som variabel")
-            
-        self.functions = [{"js":sympy.jscode(expr),"label" : sympy.latex(expr)} for expr in exprs]
+                raise ValueError(f"Funktionerne kan kun bruge {var} som variabel")
+
+        self.functions = [{"js":sympy.jscode(expr.subs(x, sympy.Symbol("x"))),"label" : sympy.latex(expr)} for expr in exprs]
         self.start = start
         self.end = end
         self.x_unit = x_unit
         self.y_unit = y_unit
+        self.var = var
 
 
 
-
+class SurfacePlot:
+    def __init__(self,exprs, start, end, second = "y"):
+        x, y = sympy.Symbol("x"), sympy.Symbol(second)
+        if any(expr.free_symbols - {x,y} for expr in exprs):
+            raise ValueError(f"3D-grafer kan kun bruge x og {second}, og ingen enheder")
+        xs, ys = np.meshgrid(np.linspace(start,end,41), np.linspace(start,end,41))
+        self.surfaces = []
+        for expr in exprs:
+            with np.errstate(all = "ignore"):
+                zs = np.broadcast_to(sympy.lambdify((x,y),expr)(xs, ys), xs.shape).astype(float)
+            self.surfaces.append({"z": [[float(f"{z:.5g}") if np.isfinite(z) else None for z in row] for row in zs], "label": sympy.latex(expr)})
+        self.start = start
+        self.end = end
+        self.var = second
 
 
 

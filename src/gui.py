@@ -1226,13 +1226,18 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, utils.FunctionPlot):
-                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end, "xUnit": value.x_unit, "yUnit": value.y_unit})])
+                        rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end, "xUnit": value.x_unit, "yUnit": value.y_unit, "var": value.var})])
+                        continue
+
+                    if isinstance(value, utils.SurfacePlot):
+                        rows.append(["plot", json.dumps({"functions": [], "surfaces": value.surfaces, "start": value.start, "end": value.end, "var": value.var})])
                         continue
 
                     if isinstance(value, Figure):
+                        names = axis_names(value)
                         buf = io.BytesIO()
                         value.savefig(buf, format = "png")
-                        rows.append(["image", "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(), "data:image/svg+xml;base64," + base64.b64encode(print_version(value)).decode()])
+                        rows.append(["image", "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(), "data:image/svg+xml;base64," + base64.b64encode(print_version(value)).decode(), "", [], names])
                         continue
                     for res in str(value).splitlines():
                         if res.startswith("Error"):
@@ -1482,11 +1487,23 @@ class TextOutput(QTextEdit):
     def text(self):
         return self.toPlainText()
 
+def axis_names(fig):
+    fig.draw_without_rendering()
+    ax = fig.axes[0]
+    flat = ax.name != "3d"
+    names = []
+    for axis in [ax.xaxis, ax.yaxis] if flat else [ax.xaxis, ax.yaxis, ax.zaxis]:
+        box = axis.label.get_window_extent()
+        names.append({"text": axis.label.get_text(), "x": (box.x0 + box.x1) / 2 / fig.bbox.width * 100, "y": 100 - (box.y0 + box.y1) / 2 / fig.bbox.height * 100, "turned": flat and axis is ax.yaxis})
+        axis.label.set_alpha(0)
+    return names
+
 def print_version(fig):
     fig.patch.set_facecolor("white")
     for ax in fig.axes:
         if ax.name == "3d":
             ax.set_facecolor("white")
+            ax.zaxis.label.set_color("black")
         ax.tick_params(colors="black")
         for label in (ax.xaxis.label, ax.yaxis.label, ax.title):
             label.set_color("black")
@@ -1495,6 +1512,7 @@ def print_version(fig):
         if legend and (ax.name =="3d" or not ax.bbox.contains((box.x0 + box.x1)/2, (box.y0 + box.y1)/2)):
             for text in legend.get_texts():
                 text.set_color("black")
+        
     buf = io.BytesIO()
     fig.savefig(buf,format="svg")
     return buf.getvalue()

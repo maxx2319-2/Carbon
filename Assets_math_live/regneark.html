@@ -60,7 +60,13 @@
     
     div.plot { width: 500px; aspect-ratio: 5 / 4; max-width: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); }
     #editor > .out.sized:not(.plot) { width: fit-content; max-width: 100%; }
-    #editor > .out.sized[style*=width] > img { width: 100%; }
+    #editor > .out.sized[style*=width] :is(.picture, img) { width: 100%; }
+    .picture { position: relative; width: fit-content; }
+    .axis { cursor: text; min-width: 12px; outline: none; border-radius: 3px; white-space: pre; }
+    .axis:hover, .axis:focus { box-shadow: 0 0 0 2px var(--accent); }
+    .axis.free { position: absolute; transform: translate(-50%, -50%); font: 13px sans-serif; color: #fff; }
+    .axis.turned { writing-mode: sideways-lr; }
+    div.plot .stage { grid-area: 2 / 2; position: relative; min-height: 0; }
     #editor > .out.sized > .grip { display: none; position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: var(--accent); cursor: nwse-resize; }
     #editor > .out.sized:hover > .grip { display: block; }
     div.plot canvas { grid-area: 2 / 2; display: block; width: 100%; height: 100%; cursor: default; }
@@ -69,8 +75,8 @@
     div.plot .legend math-field { display: inline-block; width: auto; min-height: 0; padding: 0; font-size: 14px; }
     div.plot .swatch { width: 18px; height: 3px; }
     div.plot .coords { grid-area: 2 / 2; align-self: end; justify-self: start; margin: 0 0 6px 8px; font: 12px monospace; color: #ccc; pointer-events: none; }
-    div.plot .xlabel { grid-area: 3 / 2; text-align: center; padding-top: 4px; font: 12px sans-serif; color: #fff; pointer-events: none; }
-    div.plot .ylabel { grid-area: 2 / 1; writing-mode: sideways-lr; text-align: center; padding-left: 4px; font: 12px sans-serif; color: #fff; pointer-events: none; }
+    div.plot .xlabel { grid-area: 3 / 2; text-align: center; padding-top: 4px; font: 12px sans-serif; color: #fff; }
+    div.plot .ylabel { grid-area: 2 / 1; writing-mode: sideways-lr; text-align: center; padding-left: 4px; font: 12px sans-serif; color: #fff; }
 
 
     #suggest {position: fixed; display: none; z-index: 10; background: #323232; font: 14px "Segoe UI";
@@ -125,7 +131,9 @@
         #editor > math-field[data-mode=pagebreak]::after { content: none; }
         math-field { --caret-color: transparent; }
         #suggest, #tooltip, #spellmenu { display: none; }
-        #editor > .out:has(> .print-version) > img:not(.print-version) { display: none; }
+        #editor > .out:has(.print-version) img:not(.print-version) { display: none; }
+        .axis { color: #000 !important; box-shadow: none !important; }
+        div.plot .axis.free { color: #fff !important; print-color-adjust: exact; }
         #editor img.print-version { display: block; max-width: 100%; }
     }
     img.print-version { display: none; }
@@ -188,7 +196,7 @@
         BjerrumDiagram: ["export"],
         EnhedKonvertering: ["SI"],
         Help: FUNCTIONS,
-        Plot: ["Interval = (xstart, xslut)"],
+        Plot: ["Interval = (xstart, xslut)", "Variabel = "],
         NumeriskLøs: ["Variabel = ","StartGæt = "],
         Løs: ["Interval = (start, slut)", "Variabel ="],
         SystemLøs : ["Variabler = ", "StartGæt = ", "Interval = (start, slut)"],
@@ -1124,6 +1132,7 @@
         delete first.dataset.collapsed;
         delete first.dataset.hideOut;
         delete first.dataset.depth;
+        delete first.axisNames;
         first.style.fontSize = "";
         setLine(first, "");
         fillSections();
@@ -1148,10 +1157,10 @@
         const coords = document.createElement("div");
         coords.className = "coords";
         const xlabel = document.createElement("div");
-        xlabel.className = "xlabel";
-        xlabel.textContent = data.xUnit ? `x [${data.xUnit}]` : "x";
+        xlabel.className = "xlabel axis";
+        xlabel.textContent = data.xUnit ? `${data.var ?? "x"} [${data.xUnit}]` : data.var ?? "x";
         const ylabel = document.createElement("div");
-        ylabel.className = "ylabel";
+        ylabel.className = "ylabel axis";
         ylabel.textContent = data.yUnit ? `y [${data.yUnit}]` : "y";
         el.append(canvas, legend, coords, xlabel, ylabel);
 
@@ -1252,7 +1261,8 @@
                 draw();
             }
             const [x, y] = at(e);
-            coords.textContent = `x = ${tidy(x, 4)} ${data.xUnit ?? ""}   y = ${tidy(y, 4)} ${data.yUnit ?? ""}`;
+            coords.textContent = `${data.var ?? "x"} = ${tidy(x, 4)} ${data.xUnit ?? ""}   y = ${tidy(y, 4)} ${data.yUnit ?? ""}`;
+
         });
         canvas.addEventListener("pointerup", () => drag = null);
         canvas.addEventListener("pointerleave", () => coords.textContent = "");
@@ -1274,6 +1284,147 @@
         return el;
     }
 
+    function surfaceElement(data) {
+        const el = document.createElement("div");
+        el.className = "plot";
+        el.data = data;
+        const canvas = document.createElement("canvas");
+        const legend = document.createElement("div");
+        legend.className = "legend";
+        const coords = document.createElement("div");
+        coords.className = "coords";
+        const stage = document.createElement("div");
+        stage.className = "stage";
+        stage.append(canvas);
+        el.append(stage, legend, coords);
+        const labels = ["x", data.var, "z"].map(name => {
+            const label = document.createElement("div");
+            label.className = "axis free";
+            label.textContent = name;
+            stage.append(label);
+            return label;
+        });
+        data.surfaces.forEach((s, i) => {
+            const row = document.createElement("div");
+            const swatch = document.createElement("span");
+            swatch.className = "swatch";
+            swatch.style.background = PLOT_COLORS[i % PLOT_COLORS.length];
+            const label = new MathfieldElement();
+            label.classList.add("out");
+            label.readOnly = true;
+            label.value = s.label;
+            row.append(swatch, label);
+            legend.append(row);
+        });
+
+        const n = data.surfaces[0].z.length - 1;
+        const zs = data.surfaces.flatMap(s => s.z.flat()).filter(Number.isFinite);
+        let z0 = zs.length ? Math.min(...zs) : -1, z1 = zs.length ? Math.max(...zs) : 1;
+        if (z0 === z1) { z0 -= 1; z1 += 1; }
+        const low = [data.start, data.start, z0], high = [data.end, data.end, z1], size = [1, 1, 0.7];
+        const names = ["x", data.var, "z"];
+        const scaled = (v, axis) => ((v - low[axis]) / (high[axis] - low[axis]) * 2 - 1) * size[axis];
+        const real = i => data.start + (data.end - data.start) * i / n;
+
+        const quads = [];
+        data.surfaces.forEach((s, k) => {
+            const rgb = [1, 3, 5].map(c => parseInt(PLOT_COLORS[k % PLOT_COLORS.length].slice(c, c + 2), 16));
+            for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+                const cells = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]];
+                if (cells.some(([a, b]) => !Number.isFinite(s.z[a][b]))) continue;
+                const corners = cells.map(([a, b]) => [scaled(real(b), 0), scaled(real(a), 1), scaled(s.z[a][b], 2)]);
+                const slopeX = (corners[1][2] - corners[0][2]) * n / 2, slopeY = (corners[3][2] - corners[0][2]) * n / 2;
+                const light = 0.7 + 0.3 * (0.6 - 0.5 * slopeX - 0.6 * slopeY) / Math.hypot(slopeX, slopeY, 1);
+                quads.push({ corners, color: `rgb(${rgb.map(v => Math.round(v * light))})`, point: [real(c), real(r), s.z[r][c]] });
+            }
+        });
+
+        const home = { turn: -0.6, tilt: 0.45, zoom: 1 };
+        let view = { ...home }, drag = null, shapes = [];
+
+        function draw() {
+            const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio;
+            canvas.width = w * dpr;
+            canvas.height = h * dpr;
+            const ctx = canvas.getContext("2d");
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = "#323232";
+            ctx.fillRect(0, 0, w, h);
+
+            const scale = Math.min(w, h) * 0.29 * view.zoom;
+            const sinT = Math.sin(view.turn), cosT = Math.cos(view.turn), sinV = Math.sin(view.tilt), cosV = Math.cos(view.tilt);
+            const depth = ([x, y, z]) => (x * sinT + y * cosT) * cosV - z * sinV;
+            const flat = ([x, y, z]) => [w / 2 + (x * cosT - y * sinT) * scale, h / 2 - ((x * sinT + y * cosT) * sinV + z * cosV) * scale];
+            const line = (a, b) => { ctx.beginPath(); ctx.moveTo(...flat(a)); ctx.lineTo(...flat(b)); ctx.stroke(); };
+
+            const back = [sinT * cosV, cosT * cosV, -sinV].map((d, axis) => d >= 0 ? size[axis] : -size[axis]);
+            const steps = [0, 1, 2].map(axis => niceStep((high[axis] - low[axis]) * 1.5));
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "#5a5a62";
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "12px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            for (let axis = 0; axis < 3; axis++) {
+                const [p, q] = [0, 1, 2].filter(a => a !== axis);
+                const at = (v, a, b) => { const c = []; c[axis] = v; c[p] = a; c[q] = b; return c; };
+                const edge = axis === 2 ? [back[p], -back[q]] : [-back[p], back[q]];
+                const beside = (v, push) => {
+                    const [x, y] = flat(at(v, ...edge)), [cx, cy] = flat(at(v, 0, 0)), away = Math.hypot(x - cx, y - cy) || 1;
+                    return [x + (x - cx) / away * push, y + (y - cy) / away * push];
+                };
+                for (let i = Math.ceil(low[axis] / steps[axis]), k = 0; i * steps[axis] <= high[axis] && k < 50; i++, k++) {
+                    const v = scaled(i * steps[axis], axis);
+                    line(at(v, back[p], -size[q]), at(v, back[p], size[q]));
+                    line(at(v, -size[p], back[q]), at(v, size[p], back[q]));
+                    ctx.fillText(tidy(i * steps[axis], 12), ...beside(v, 16));
+                }
+                const [left, top] = beside(0, 38);
+                labels[axis].style.left = left + "px";
+                labels[axis].style.top = top + "px";
+            }
+
+            shapes = quads.map(quad => ({ quad, far: quad.corners.reduce((sum, c) => sum + depth(c), 0) })).sort((a, b) => b.far - a.far);
+            for (const shape of shapes) {
+                shape.path = new Path2D();
+                shape.quad.corners.forEach((c, i) => shape.path[i ? "lineTo" : "moveTo"](...flat(c)));
+                shape.path.closePath();
+                ctx.globalAlpha = 0.85;
+                ctx.fillStyle = shape.quad.color;
+                ctx.fill(shape.path);
+            }
+        }
+
+        canvas.addEventListener("pointerdown", e => {
+            canvas.setPointerCapture(e.pointerId);
+            drag = { x: e.clientX, y: e.clientY, view: { ...view } };
+        });
+        canvas.addEventListener("pointermove", e => {
+            if (drag) {
+                view.turn = drag.view.turn + (e.clientX - drag.x) * 0.01;
+                view.tilt = Math.min(Math.max(drag.view.tilt + (e.clientY - drag.y) * 0.01, -Math.PI / 2), Math.PI / 2);
+                draw();
+            }
+            const ctx = canvas.getContext("2d"), r = canvas.getBoundingClientRect();
+            const x = (e.clientX - r.left) * devicePixelRatio, y = (e.clientY - r.top) * devicePixelRatio;
+            const hit = shapes.findLast(shape => ctx.isPointInPath(shape.path, x, y));
+            coords.textContent = hit ? hit.quad.point.map((v, i) => `${names[i]} = ${tidy(v, 4)}`).join("   ") : "";
+        });
+        canvas.addEventListener("pointerup", () => drag = null);
+        canvas.addEventListener("pointerleave", () => coords.textContent = "");
+        canvas.addEventListener("wheel", e => {
+            if (!e.ctrlKey) return;
+            e.preventDefault();
+            view.zoom = Math.min(Math.max(view.zoom * (e.deltaY > 0 ? 1 / 1.2 : 1.2), 0.3), 10);
+            draw();
+        }, { passive: false });
+        canvas.addEventListener("dblclick", () => { view = { ...home }; draw(); });
+
+        new ResizeObserver(draw).observe(canvas);
+        return el;
+    }
+   
+
     function addSection() {
         clearSel();
         let at = lastField ?? first;
@@ -1294,6 +1445,23 @@
         }
         focusLine(header);
         record();
+    }
+
+    function makeNames(el, owner, n) {
+        el.names = () => Array.from(owner.axisNames?.[n] ?? [], name => name ?? "");
+        el.querySelectorAll(".axis").forEach((axis, i) => {
+            const normal = axis.textContent;
+            axis.textContent = owner.axisNames?.[n]?.[i] || normal;
+            axis.contentEditable = "plaintext-only";
+            axis.spellcheck = false;
+            axis.oninput = () => {
+                const names = (owner.axisNames ??= [])[n] ??= [];
+                names[i] = axis.textContent.trim() === normal ? "" : axis.textContent.trim();
+                reportDirty();
+            };
+            axis.onblur = () => { if (!axis.textContent.trim()) axis.textContent = normal; };
+            axis.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); axis.blur(); } };
+        });
     }
 
     function makeSizable(el, owner, i) {
@@ -1512,24 +1680,37 @@
         
         lines().forEach(clearOutput)
         let k = 0, anchor = lines().at(-1), owner = anchor, n = 0;
-        for (const [kind, latex, print, size] of rows) {
+        for (const [kind, latex, print, size, names, places] of rows) {
             if (kind ==="code") {anchor = owner = paragraphOf(all[k++]).at(-1); n = 0; continue; }
             if (!owner.isConnected) continue;
 
             let el;
             if (kind ==="image") {
                 el = document.createElement("div");
+                const picture = document.createElement("div");
+                picture.className = "picture";
                 const img = document.createElement("img");
                 img.src = latex;
-                el.append(img);
+                picture.append(img);
+                el.append(picture);
+                el.places = places;
                 if (print) {
                     const copy = document.createElement("img");
                     copy.src = print;
                     copy.className = "print-version";
-                    el.append(copy);
+                    picture.append(copy);
+                }
+                for (const place of places ?? []) {
+                    const label = document.createElement("div");
+                    label.className = place.turned ? "axis free turned" : "axis free";
+                    label.textContent = place.text;
+                    label.style.left = place.x + "%";
+                    label.style.top = place.y + "%";
+                    picture.append(label);
                 }
             } else if (kind === "plot") {
-                el = plotElement(JSON.parse(latex));
+                const data = JSON.parse(latex);
+                el = data.surfaces ? surfaceElement(data) : plotElement(data);  
             } else {
 
 
@@ -1562,6 +1743,8 @@
             anchor = el;
             if (kind === "image" || kind === "plot") {
                 if (size) (owner.outSizes ??= [])[n] = size;
+                if (names?.length) (owner.axisNames ??= [])[n] = names;
+                makeNames(el, owner, n);
                 makeSizable(el, owner, n);
             }
             n++;
@@ -1714,8 +1897,10 @@
             if (!isOut(el) && modeOf(el) === "section") return ["code", paragraphOf(el).map(latexOf).reduce(joinLatex), "section", ...(isTitleCont(el) ? ["0", "line"] : [sectionLength(el) + (el.dataset.collapsed ? " collapsed" : "")])];
             if (!isOut(el)) return modeOf(el) === "math" ? ["code", paragraphOf(el).map(latexOf).reduce(joinLatex), ...(paragraphOf(el).at(-1).dataset.hideOut ? ["math", "hidden"] : [])] : ["code", rawOf(el), modeOf(el), ...(el.dataset.wrap ? [el.style.fontSize, "wrap"] : el.style.fontSize ? [el.style.fontSize] : [])];
             const width = el.style.width ? [el.style.width] : [];
-            if (el.classList.contains("plot")) return ["plot", JSON.stringify(el.data), ...(width.length ? ["", ...width] : [])];
+            const names = el.names?.() ?? [], renamed = names.some(name => name);
+            if (el.classList.contains("plot")) return ["plot", JSON.stringify(el.data), ...(renamed ? ["", el.style.width, names] : width.length ? ["", ...width] : [])];
             const print = el.querySelector(".print-version")?.src;
+            if (el.places) return ["image", el.querySelector("img").src, print ?? "", el.style.width, renamed ? names : [], el.places];
             if (el.querySelector("img")) return ["image", el.querySelector("img").src, ...(print || width.length ? [print ?? ""] : []), ...width];
             return [el.classList.contains("error") ? "error" : "result", el.value];
 
@@ -1729,6 +1914,7 @@
         const code = rows.filter(([kind]) => kind === "code");
         applyMode(first, code[0]?.[2] ?? "math");
         delete first.textLatex;
+        delete first.axisNames;
         delete first.textSize;
         delete first.dataset.collapsed;
         delete first.dataset.hideOut;

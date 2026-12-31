@@ -20,7 +20,7 @@ def test_plots_get_a_print_version(lines):
     rows = evaluate(*lines)
     images = [row for row in rows if row[0] == "image"]
     assert images, rows
-    kind, screen, printed = images[0]
+    kind, screen, printed, *_ = images[0]
     assert screen.startswith("data:image/png;base64,")
     assert printed.startswith("data:image/svg+xml;base64,")
 
@@ -30,4 +30,4 @@ def test_done_accepts_rows_with_a_print_version():
     bridge = SimpleNamespace(bjerrumExported=Mock(), definitionsChanged=Mock(), finished=Mock(), leaked=Mock())
     _InterpreterBridge.done(bridge, 1, json.dumps(rows), False)
     sent = json.loads(bridge.finished.emit.call_args.args[1])
-    assert any(row[0] == "image" and len(row) == 3 for row in sent)
+    assert any(row[0] == "image" and row[2] for row in sent)
