@@ -97,6 +97,12 @@
     #spellmenu .note {color: #b4b4b4; cursor: default; max-width: 260px;}
     #spellmenu .sep {padding: 0; margin: 4px 0; border-top: 1px solid #555; border-radius: 0;}
 
+    #find {position: fixed; display: none; top: 8px; right: 24px; z-index: 13; align-items: center; gap: 4px; background: #323232; color: #b4b4b4; font: 14px "Segoe UI"; border-radius: 8px; padding: 6px;}
+    #find input {width: 190px; background: #404040; color: #fff; font: inherit; border: none; outline: none; border-radius: 4px; padding: 4px 8px;}
+    #find span {min-width: 90px; text-align: center;}
+    #find button {background: none; color: #fff; font: inherit; border: none; border-radius: 4px; padding: 3px 8px; cursor: pointer;}
+    #find button:hover {background: #737373;}
+
     #tooltip math-field { font-size: 14px; padding: 0; }
     #tooltip {position: fixed; display: none; z-index: 11; background: #323232; color: #fff; font: 14px "Segoe UI";
     padding: 6px 10px; border-radius: 6px; white-space: pre-wrap; pointer-events: none;}
@@ -130,7 +136,7 @@
         #editor > math-field[data-mode=pagebreak] { break-after: page; height: 0; }
         #editor > math-field[data-mode=pagebreak]::after { content: none; }
         math-field { --caret-color: transparent; }
-        #suggest, #tooltip, #spellmenu { display: none; }
+        #suggest, #tooltip, #spellmenu, #find { display: none !important; }
         #editor > .out:has(.print-version) img:not(.print-version) { display: none; }
         .axis { color: #000 !important; box-shadow: none !important; }
         div.plot .axis.free { color: #fff !important; print-color-adjust: exact; }
@@ -148,6 +154,7 @@
 <div id="suggest"></div>
 <div id="tooltip"></div>
 <div id="spellmenu"></div>
+<div id="find"><input placeholder="Søg i regnearket"><span></span><button title="Forrige (Shift+Enter)">↑</button><button title="Næste (Enter)">↓</button><button title="Luk (Esc)">✕</button></div>
 
 <script>
     MathfieldElement.fontsDirectory = "./fonts"; 
@@ -2597,6 +2604,96 @@
         spell.grammar = grammar.build(aff, dic);
         lines().forEach(spellSchedule);
     });
+
+    const findBar = document.getElementById("find"), [findInput, findCount, findPrev, findNext, findClose] = findBar.children;
+    const FIND_SAME = { "−": "-", "⋅": "*", "·": "*", "×": "*", "µ": "μ" };
+    const findKey = (s, text) => [...s.toLowerCase()].map(c => FIND_SAME[c] ?? c).filter(c => text || !/[\s_^{}()\/\\]/.test(c));
+    let hits = [], hit = 0;
+
+    function findHits() {
+        const found = [];
+        for (const mf of editor.querySelectorAll(":scope > math-field")) {
+            if (isCont(mf) || ["picture", "pagebreak"].includes(modeOf(mf))) continue;
+            const text = isText(mf), query = findKey(findInput.value, text).join(""), chars = [];
+            if (!query) continue;
+            for (const row of isOut(mf) ? [mf] : paragraphOf(mf))
+                for (let i = 1; i <= row.lastOffset; i++) {
+                    const a = row._mathfield.model.at(i);
+                    if (a.type !== "first") for (const c of findKey(isGap(a) ? " " : a.value ?? "", text)) chars.push([c, row, i]);
+                }
+            const all = chars.map(([c]) => c).join("");
+            for (let k = all.indexOf(query); k !== -1; k = all.indexOf(query, k + query.length)) found.push(chars.slice(k, k + query.length));
+        }
+        return found;
+    }
+
+    function findPaint() {
+        for (const layer of [...editor.querySelectorAll("math-field")].map(mf => mf.shadowRoot.querySelector(".find"))) layer?.replaceChildren();
+        hits.forEach((chars, n) => {
+            for (const [, mf, i] of chars) {
+                if (mf.classList.contains("folded")) continue;
+                let layer = mf.shadowRoot.querySelector(".find");
+                if (!layer) {
+                    layer = document.createElement("div");
+                    layer.className = "find";
+                    layer.style.cssText = "position: absolute; inset: 0; pointer-events: none; opacity: 0.4;";
+                    mf.shadowRoot.append(layer);
+                }
+                drawLine(mf);
+                const b = mf.getElementInfo(i)?.bounds, host = mf.getBoundingClientRect();
+                if (!b) continue;
+                const el = document.createElement("div");
+                el.style.cssText = `position: absolute; left: ${Math.floor(b.left - host.left)}px; top: ${b.top - host.top}px; width: ${Math.ceil(b.right - host.left) - Math.floor(b.left - host.left)}px; height: ${b.height}px; background: ${n === hit ? "#ff7b39" : "#ffd166"};`;
+                layer.append(el);
+            }
+        });
+        findCount.textContent = hits.length ? `${hit + 1} af ${hits.length}` : findInput.value ? "Ingen resultater" : "";
+    }
+
+    function findGo(step) {
+        hits = findHits();
+        hit = hits.length ? (hit + step + hits.length) % hits.length : 0;
+        const mf = hits[hit]?.[0][1];
+        if (mf) {
+            if (mf.classList.contains("folded")) {
+                if (isOut(mf)) delete ownerOf(mf).dataset.hideOut;
+                refold();
+                while (mf.classList.contains("folded")) { delete headerOf(mf).dataset.collapsed; refold(); }
+                reportDirty();
+            }
+            mf.scrollIntoView({ block: "center" });
+        }
+        findPaint();
+    }
+
+    function findShut() {
+        const [, mf, i] = hits[hit]?.at(-1) ?? [];
+        findBar.style.display = "none";
+        hits = [];
+        findPaint();
+        if (mf) { focusLine(mf); mf.position = i; } else focusLine(lastField ?? first);
+    }
+
+    window.addEventListener("keydown", e => {
+        if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+        e.preventDefault();
+        e.stopPropagation();
+        hideSuggest();
+        findBar.style.display = "flex";
+        findInput.focus();
+        findInput.select();
+        findGo(0);
+    }, true);
+    findInput.addEventListener("input", () => { hit = 0; findGo(0); });
+    findBar.addEventListener("keydown", e => {
+        if (e.key === "Escape") { e.preventDefault(); findShut(); }
+        else if (e.key === "Enter" && e.target === findInput) { e.preventDefault(); findGo(e.shiftKey ? -1 : 1); }
+    });
+    findPrev.onclick = () => findGo(-1);
+    findNext.onclick = () => findGo(1);
+    findClose.onclick = findShut;
+    new MutationObserver(() => { if (findBar.style.display === "flex") { hits = findHits(); hit = Math.min(hit, Math.max(0, hits.length - 1)); findPaint(); } }).observe(editor, { childList: true });
+    editor.addEventListener("input", () => { if (findBar.style.display === "flex") { hits = findHits(); hit = Math.min(hit, Math.max(0, hits.length - 1)); findPaint(); } });
 
     const idle = () => document.body.classList.toggle("idle", !document.hasFocus());
     window.addEventListener("focus",idle);
