@@ -304,7 +304,7 @@ class EV:
             "Puffer": "Puffer(syrekoncentration, basekoncentration, pKs)\nBeregner pH i en puffer med pufferligningen.\nEks: Puffer(0.10, 0.10, 4.76) ",
             "pHTilKoncentration": "pHTilKoncentration(pH)\nBeregner [H3O+] og [OH-] ud fra pH.\nEks: pHTilKoncentration(3.5) ",
             "Løs": "Løs(ligning, Variabel = x, Interval = (start, slut))\nLøser en ligning. Variabel er valgfri og bestemmer hvilken variabel der isoleres. Interval er valgfrit og finder alle løsninger i intervallet numerisk.\nEks: Løs(F = m·a, Variabel = m) ",
-            "Plot": "Plot(funktion 1, funktion 2, ..., Variabel = x, Interval = (start, slut))\nTegner en eller flere funktioner. Variabel er valgfri og bestemmer hvilken variabel der er på førsteaksen (x hvis den udelades). Interval er valgfrit.\nEks: Plot(t^2, Sin(t), Variabel = t, Interval = (-5, 5)) ",
+            "Plot": "Plot(funktion 1, funktion 2, ..., Variabel = x, Interval = (start, slut))\nTegner en eller flere funktioner. Variabel er valgfri og bestemmer hvilken variabel der er på førsteaksen (x hvis den udelades). Interval er valgfrit.\nBruger en funktion både x og y, tegnes den i 3D. Med Variabel = t bruges x og t i stedet. 3D-grafer kan ikke bruge enheder.\nEks: Plot(t^2, Sin(t), Variabel = t, Interval = (-5, 5))\nEks: Plot(x^2 + y^2, Interval = (-5, 5)) ",
             "NumeriskLøs": "NumeriskLøs(funktion, Variabel = x, StartGæt = 1)\nLøser en ligning numerisk ud fra et startgæt. StartGæt er valgfrit.\nEks: NumeriskLøs(Cos(x) = x, Variabel = x, StartGæt = 10) ",
             "SystemLøs": "SystemLøs(ligning 1, ligning 2, ..., Variabler = (x, y, ...), StartGæt = (1, 1, ...), Interval = (start, slut))\nLøser et ligningssystem med flere ubekendte. StartGæt er valgfrit og bruges, når systemet skal løses numerisk. Interval er valgfrit og finder alle løsninger, hvor den første variabel ligger i intervallet.\nEks: SystemLøs(x + y = 10, x - y = 2, Variabler = (x, y)) ",
             "DLøs": "DLøs(ligning 1, ligning 2, ..., Funktioner = (y, z, ...))\nLøser en eller flere differentialligninger. Funktioner angiver hvilke funktioner der skal findes. Afledte kan skrives som y', dy/dx eller Diff(y, x).\nEks: DLøs(y' = 2y, Funktioner = (y)) ",
@@ -661,7 +661,8 @@ class EV:
                                         raise ValueError(self.error_text["Plot"])
                                 
                                 else:
-                                    functions.append(re.sub(r"^\s*y\s*=", "", part))
+                                    functions.append(re.sub(r"^\s*[yz]\s*=", "", part))
+
 
 
                             for text in functions:
@@ -675,12 +676,19 @@ class EV:
 
                             x = sympy.Symbol(var)
 
+                            exprs = [self.prep_sympy(text, units = True, skip = (var,)) for text in functions]
+                            if any(sympy.Symbol("y" if var == "x" else "x") in expr.free_symbols for expr in exprs):
+                                if x_unit is not None and x_unit.current_units:
+                                    raise ValueError("3D-grafer kan ikke bruge enheder")
+                                output[pc] = utils.SurfacePlot(exprs, -10 if start is None else start, 10 if end is None else end, "y" if var == "x" else var)
+                                pc += 1
+                                continue
                                         
                             probe_x = start + (end - start) * 0.37 if start is not None else 0.37
                             y_unit = None
                             plain = []
                             for text in functions:
-                                expr = self.prep_sympy(text, units = True, skip = (var,))
+                                expr = self.prep_sympy(text, units = True, skip = (var,))  
                                 if x_unit is not None:
                                     expr = expr.subs(x, x * _Quantity_to_Sympy_Bridge(x_unit))
                                 probe = self.from_sympy(expr.subs(x, probe_x))

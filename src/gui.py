@@ -1229,6 +1229,10 @@ class _InterpreterBridge(QObject):
                         rows.append(["plot", json.dumps({"functions": value.functions, "start": value.start, "end": value.end, "xUnit": value.x_unit, "yUnit": value.y_unit, "var": value.var})])
                         continue
 
+                    if isinstance(value, utils.SurfacePlot):
+                        rows.append(["plot", json.dumps({"functions": [], "surfaces": value.surfaces, "start": value.start, "end": value.end, "var": value.var})])
+                        continue
+
                     if isinstance(value, Figure):
                         buf = io.BytesIO()
                         value.savefig(buf, format = "png")
@@ -1487,6 +1491,7 @@ def print_version(fig):
     for ax in fig.axes:
         if ax.name == "3d":
             ax.set_facecolor("white")
+            ax.zaxis.label.set_color("black")
         ax.tick_params(colors="black")
         for label in (ax.xaxis.label, ax.yaxis.label, ax.title):
             label.set_color("black")
@@ -1495,6 +1500,7 @@ def print_version(fig):
         if legend and (ax.name =="3d" or not ax.bbox.contains((box.x0 + box.x1)/2, (box.y0 + box.y1)/2)):
             for text in legend.get_texts():
                 text.set_color("black")
+        
     buf = io.BytesIO()
     fig.savefig(buf,format="svg")
     return buf.getvalue()

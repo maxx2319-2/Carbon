@@ -1268,6 +1268,135 @@
         return el;
     }
 
+    function surfaceElement(data) {
+        const el = document.createElement("div");
+        el.className = "plot";
+        el.data = data;
+        const canvas = document.createElement("canvas");
+        const legend = document.createElement("div");
+        legend.className = "legend";
+        const coords = document.createElement("div");
+        coords.className = "coords";
+        el.append(canvas, legend, coords);
+        data.surfaces.forEach((s, i) => {
+            const row = document.createElement("div");
+            const swatch = document.createElement("span");
+            swatch.className = "swatch";
+            swatch.style.background = PLOT_COLORS[i % PLOT_COLORS.length];
+            const label = new MathfieldElement();
+            label.classList.add("out");
+            label.readOnly = true;
+            label.value = s.label;
+            row.append(swatch, label);
+            legend.append(row);
+        });
+
+        const n = data.surfaces[0].z.length - 1;
+        const zs = data.surfaces.flatMap(s => s.z.flat()).filter(Number.isFinite);
+        let z0 = zs.length ? Math.min(...zs) : -1, z1 = zs.length ? Math.max(...zs) : 1;
+        if (z0 === z1) { z0 -= 1; z1 += 1; }
+        const low = [data.start, data.start, z0], high = [data.end, data.end, z1], size = [1, 1, 0.7];
+        const names = ["x", data.var, "z"];
+        const scaled = (v, axis) => ((v - low[axis]) / (high[axis] - low[axis]) * 2 - 1) * size[axis];
+        const real = i => data.start + (data.end - data.start) * i / n;
+
+        const quads = [];
+        data.surfaces.forEach((s, k) => {
+            const rgb = [1, 3, 5].map(c => parseInt(PLOT_COLORS[k % PLOT_COLORS.length].slice(c, c + 2), 16));
+            for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+                const cells = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]];
+                if (cells.some(([a, b]) => !Number.isFinite(s.z[a][b]))) continue;
+                const corners = cells.map(([a, b]) => [scaled(real(b), 0), scaled(real(a), 1), scaled(s.z[a][b], 2)]);
+                const slopeX = (corners[1][2] - corners[0][2]) * n / 2, slopeY = (corners[3][2] - corners[0][2]) * n / 2;
+                const light = 0.7 + 0.3 * (0.6 - 0.5 * slopeX - 0.6 * slopeY) / Math.hypot(slopeX, slopeY, 1);
+                quads.push({ corners, color: `rgb(${rgb.map(v => Math.round(v * light))})`, point: [real(c), real(r), s.z[r][c]] });
+            }
+        });
+
+        const home = { turn: -0.6, tilt: 0.45, zoom: 1 };
+        let view = { ...home }, drag = null, shapes = [];
+
+        function draw() {
+            const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio;
+            canvas.width = w * dpr;
+            canvas.height = h * dpr;
+            const ctx = canvas.getContext("2d");
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = "#323232";
+            ctx.fillRect(0, 0, w, h);
+
+            const scale = Math.min(w, h) * 0.29 * view.zoom;
+            const sinT = Math.sin(view.turn), cosT = Math.cos(view.turn), sinV = Math.sin(view.tilt), cosV = Math.cos(view.tilt);
+            const depth = ([x, y, z]) => (x * sinT + y * cosT) * cosV - z * sinV;
+            const flat = ([x, y, z]) => [w / 2 + (x * cosT - y * sinT) * scale, h / 2 - ((x * sinT + y * cosT) * sinV + z * cosV) * scale];
+            const line = (a, b) => { ctx.beginPath(); ctx.moveTo(...flat(a)); ctx.lineTo(...flat(b)); ctx.stroke(); };
+
+            const back = [sinT * cosV, cosT * cosV, -sinV].map((d, axis) => d >= 0 ? size[axis] : -size[axis]);
+            const steps = [0, 1, 2].map(axis => niceStep((high[axis] - low[axis]) * 1.5));
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "#5a5a62";
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "12px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            for (let axis = 0; axis < 3; axis++) {
+                const [p, q] = [0, 1, 2].filter(a => a !== axis);
+                const at = (v, a, b) => { const c = []; c[axis] = v; c[p] = a; c[q] = b; return c; };
+                const edge = axis === 2 ? [back[p], -back[q]] : [-back[p], back[q]];
+                const write = (text, v, push) => {
+                    const [x, y] = flat(at(v, ...edge)), [cx, cy] = flat(at(v, 0, 0)), away = Math.hypot(x - cx, y - cy) || 1;
+                    ctx.fillText(text, x + (x - cx) / away * push, y + (y - cy) / away * push);
+                };
+                for (let i = Math.ceil(low[axis] / steps[axis]), k = 0; i * steps[axis] <= high[axis] && k < 50; i++, k++) {
+                    const v = scaled(i * steps[axis], axis);
+                    line(at(v, back[p], -size[q]), at(v, back[p], size[q]));
+                    line(at(v, -size[p], back[q]), at(v, size[p], back[q]));
+                    write(tidy(i * steps[axis], 12), v, 16);
+                }
+                write(names[axis], 0, 38);
+            }
+
+            shapes = quads.map(quad => ({ quad, far: quad.corners.reduce((sum, c) => sum + depth(c), 0) })).sort((a, b) => b.far - a.far);
+            for (const shape of shapes) {
+                shape.path = new Path2D();
+                shape.quad.corners.forEach((c, i) => shape.path[i ? "lineTo" : "moveTo"](...flat(c)));
+                shape.path.closePath();
+                ctx.globalAlpha = 0.85;
+                ctx.fillStyle = shape.quad.color;
+                ctx.fill(shape.path);
+            }
+        }
+
+        canvas.addEventListener("pointerdown", e => {
+            canvas.setPointerCapture(e.pointerId);
+            drag = { x: e.clientX, y: e.clientY, view: { ...view } };
+        });
+        canvas.addEventListener("pointermove", e => {
+            if (drag) {
+                view.turn = drag.view.turn + (e.clientX - drag.x) * 0.01;
+                view.tilt = Math.min(Math.max(drag.view.tilt + (e.clientY - drag.y) * 0.01, -Math.PI / 2), Math.PI / 2);
+                draw();
+            }
+            const ctx = canvas.getContext("2d"), r = canvas.getBoundingClientRect();
+            const x = (e.clientX - r.left) * devicePixelRatio, y = (e.clientY - r.top) * devicePixelRatio;
+            const hit = shapes.findLast(shape => ctx.isPointInPath(shape.path, x, y));
+            coords.textContent = hit ? hit.quad.point.map((v, i) => `${names[i]} = ${tidy(v, 4)}`).join("   ") : "";
+        });
+        canvas.addEventListener("pointerup", () => drag = null);
+        canvas.addEventListener("pointerleave", () => coords.textContent = "");
+        canvas.addEventListener("wheel", e => {
+            if (!e.ctrlKey) return;
+            e.preventDefault();
+            view.zoom = Math.min(Math.max(view.zoom * (e.deltaY > 0 ? 1 / 1.2 : 1.2), 0.3), 10);
+            draw();
+        }, { passive: false });
+        canvas.addEventListener("dblclick", () => { view = { ...home }; draw(); });
+
+        new ResizeObserver(draw).observe(canvas);
+        return el;
+    }
+   
+
     function addSection() {
         clearSel();
         let at = lastField ?? first;
@@ -1491,7 +1620,8 @@
                     el.append(copy);
                 }
             } else if (kind === "plot") {
-                el = plotElement(JSON.parse(latex));
+                const data = JSON.parse(latex);
+                el = data.surfaces ? surfaceElement(data) : plotElement(data);  
             } else {
 
 
