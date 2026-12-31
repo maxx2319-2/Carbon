@@ -1234,9 +1234,10 @@ class _InterpreterBridge(QObject):
                         continue
 
                     if isinstance(value, Figure):
+                        names = axis_names(value)
                         buf = io.BytesIO()
                         value.savefig(buf, format = "png")
-                        rows.append(["image", "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(), "data:image/svg+xml;base64," + base64.b64encode(print_version(value)).decode()])
+                        rows.append(["image", "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(), "data:image/svg+xml;base64," + base64.b64encode(print_version(value)).decode(), "", [], names])
                         continue
                     for res in str(value).splitlines():
                         if res.startswith("Error"):
@@ -1485,6 +1486,17 @@ class TextOutput(QTextEdit):
 
     def text(self):
         return self.toPlainText()
+
+def axis_names(fig):
+    fig.draw_without_rendering()
+    ax = fig.axes[0]
+    flat = ax.name != "3d"
+    names = []
+    for axis in [ax.xaxis, ax.yaxis] if flat else [ax.xaxis, ax.yaxis, ax.zaxis]:
+        box = axis.label.get_window_extent()
+        names.append({"text": axis.label.get_text(), "x": (box.x0 + box.x1) / 2 / fig.bbox.width * 100, "y": 100 - (box.y0 + box.y1) / 2 / fig.bbox.height * 100, "turned": flat and axis is ax.yaxis})
+        axis.label.set_alpha(0)
+    return names
 
 def print_version(fig):
     fig.patch.set_facecolor("white")

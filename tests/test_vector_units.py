@@ -71,9 +71,9 @@ def test_vector_plot_has_units_on_axes_and_converts():
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["{3.0, 4.0}", "{1.0, -2.0}"]
 
 
-def test_vector_plot_without_units_has_no_axis_labels():
+def test_vector_plot_without_units_has_plain_axis_labels():
     ax = list(interpreter.EV().ev("a = {3, 4}\nPlot(a)").values())[-1].axes[0]
-    assert (ax.get_xlabel(), ax.get_ylabel()) == ("", "")
+    assert (ax.get_xlabel(), ax.get_ylabel()) == ("x", "y")
 
 
 def rows(*latex):

@@ -165,11 +165,11 @@ class Vector:
             ax.quiver(*[0] * len(c), *c, color=colors[i % len(colors)], label=str(Vector(c)), **style)
 
         name = str(unit).partition(" ")[2]
-        if name:
-            ax.set_xlabel(f"x [{name}]", color="white")
-            ax.set_ylabel(f"y [{name}]", color="white")
-            if three_d:
-                ax.set_zlabel(f"z [{name}]", color="white")
+        ending = f" [{name}]" if name else ""
+        ax.set_xlabel("x" + ending, color="white")
+        ax.set_ylabel("y" + ending, color="white")
+        if three_d:
+            ax.set_zlabel("z" + ending, color="white")
         ax.set_xlim(-lim, lim)
         ax.set_ylim(-lim, lim)
         ax.tick_params(colors="white")
