@@ -228,7 +228,8 @@
                 latex = latex.slice(0, i) + (cmd === "\\colorbox" ? "\\text{" + inner + "}" : inner) + latex.slice(end);
             }
         }
-        return latex;
+        latex = latex.replace(/\\mathit\{([^{}]*)\}/g, (m, inner) => inner.replace(/(\\[A-Za-z]+|\S)\s*/g, "\\mathit{$1}"));
+        return latex.replace(/(\\mathit\{\\(?:epsilon|mu)\})_0/g, "$1_{0}");
     }
 
     function highlight(latex) {
@@ -784,7 +785,7 @@
         for (let i = 1; i < mf.lastOffset; i++) { const a = model.at(i); if (a.type !== "first" && model.at(i + 1) !== a.parent && opens(a)) spots.push(i); }
         if (!isText(mf) && !spots.some(breaks)) return ks;
         for (const el of mf.shadowRoot.querySelectorAll("[data-atom-id]")) rights.set(el.dataset.atomId, Math.max(rights.get(el.dataset.atomId) ?? -Infinity, el.getBoundingClientRect().right - 1));
-        const right = i => rights.get(model.at(i).id) ?? 0;
+        const right = i => { while (i > 0 && !rights.has(model.at(i).id)) i--; return rights.get(model.at(i).id) ?? 0; };
         for (let lo = 0, start = box.left; lo < spots.length && box.right > start + width + 0.5; ) {
             let a = lo, b = spots.length - 1;
             while (a < b) {
@@ -1092,10 +1093,16 @@
 
     let runId =0, runLines = null, running = false;
 
+    function unwrap(latex) {
+        const inner = /\\begin\{gathered\}((?:(?!\\begin\{gathered\})[^])*?)\\end\{gathered\}/;
+        while (inner.test(latex)) latex = latex.replace(inner, (m, rows) => rows.split(/\s*\\\\\s*/).reduce(joinLatex));
+        return latex;
+    }
+
     function run() {
         if (!bridge) return;
         runLines = lines();
-        const text = runLines.map(el => isOut(el) || modeOf(el) !== "math" || isCont(el) ? "" : paragraphOf(el).map(latexOf).reduce(joinLatex));
+        const text = runLines.map(el => isOut(el) || modeOf(el) !== "math" || isCont(el) ? "" : unwrap(paragraphOf(el).map(latexOf).reduce(joinLatex)));
         running = true;
         bridge.run(++runId, JSON.stringify(text));
     }
@@ -1469,6 +1476,38 @@
     editor.addEventListener("focusin", e => { if (e.target.classList?.contains("folded")) focusLine(headerOf(e.target)); });
 
 
+    function splitWide(el, latex, before = false) {
+        const rows = [];
+        el.value = latex;
+        for (let k; tooWide(el) && (k = cut(el)) !== null; ) {
+            const model = el._mathfield.model;
+            if (before && k > 1 && model.at(k).type === "mbin" && model.at(k - 1).type !== "first") k--;
+            const rest = slice(el, k, el.lastOffset);
+            rows.push(slice(el, 0, k));
+            if (before && k === 1) { rows[rows.length - 1] += rest; return rows; }
+            el.value = rest;
+        }
+        return [...rows, el.value];
+    }
+
+    function wrapWide(el, latex) {
+        el.value = latex;
+        if (!tooWide(el)) return latex;
+        let out = "", i = 0;
+        while (i < latex.length) {
+            const cmd = latex.slice(i).match(/^\\(?:frac|sqrt(?:\[[^\]]*\])?)(?=\{)/)?.[0];
+            if (!cmd) { out += latex[i++]; continue; }
+            out += cmd;
+            i += cmd.length;
+            for (let n = cmd === "\\frac" ? 2 : 1; n > 0; n--) {
+                const end = groupEnd(latex, i), rows = splitWide(el, wrapWide(el, latex.slice(i + 1, end - 1)), true);
+                out += rows.length > 1 ? `{\\begin{gathered}${rows.join("\\\\ ")}\\end{gathered}}` : `{${rows[0]}}`;
+                i = end;
+            }
+        }
+        return out;
+    }
+
     function showOutput(rows,all) {
         
         lines().forEach(clearOutput)
@@ -1500,7 +1539,26 @@
             el.classList.add("out");
             el.readOnly = true
             anchor.after(el);
-            if (isField(el)) { setupField(el); el.value = latex; }
+            if (isField(el)) {
+                setupField(el);
+                el.value = latex;
+                if (tooWide(el)) {
+                    el.style.paddingRight = "90px";
+                    const wrapped = wrapWide(el, latex);
+                    el.style.paddingRight = "";
+                    const [head, ...rest] = splitWide(el, wrapped);
+                    el.value = head;
+                    for (const part of rest) {
+                        const row = new MathfieldElement();
+                        row.classList.add(kind, "out");
+                        row.readOnly = true;
+                        el.after(row);
+                        setupField(row);
+                        row.value = part;
+                        el = row;
+                    }
+                }
+            }
             anchor = el;
             if (kind === "image" || kind === "plot") {
                 if (size) (owner.outSizes ??= [])[n] = size;
